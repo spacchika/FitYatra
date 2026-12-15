@@ -61,9 +61,9 @@ struct ProgressScreen: View {
         let scored = store.data.readinessNewestFirst.prefix(30).compactMap { r in r.score.map { (r.date, $0) } }
         if !scored.isEmpty {
             SectionCard("Readiness, last 30 days") {
-                Chart(scored, id: \.0) { day, score in
-                    BarMark(x: .value("Day", day, unit: .day), y: .value("Score", score))
-                        .foregroundStyle(readinessColor(score))
+                Chart(scored, id: \.0) { item in
+                    BarMark(x: .value("Day", item.0, unit: .day), y: .value("Score", item.1))
+                        .foregroundStyle(readinessColor(item.1))
                 }
                 .chartYScale(domain: 0...10)
                 .frame(height: 140)
@@ -71,12 +71,12 @@ struct ProgressScreen: View {
         }
     }
 
-    private func trendIcon(_ t: Trend) -> some View {
+    @ViewBuilder private func trendIcon(_ t: Trend) -> some View {
         switch t {
-        case .up: return Image(systemName: "arrow.up.right").foregroundStyle(.green)
-        case .down: return Image(systemName: "arrow.down.right").foregroundStyle(.red)
-        case .flat: return Image(systemName: "arrow.right").foregroundStyle(.secondary)
-        case .new: return Image(systemName: "sparkle").foregroundStyle(.teal)
+        case .up: Image(systemName: "arrow.up.right").foregroundStyle(.green)
+        case .down: Image(systemName: "arrow.down.right").foregroundStyle(.red)
+        case .flat: Image(systemName: "arrow.right").foregroundStyle(.secondary)
+        case .new: Image(systemName: "sparkle").foregroundStyle(.teal)
         }
     }
 }

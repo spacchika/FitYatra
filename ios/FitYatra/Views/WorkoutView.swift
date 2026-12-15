@@ -93,7 +93,7 @@ struct WorkoutView: View {
             }
             .sheet(isPresented: $showFinish) { finishSheet }
             .fullScreenCover(isPresented: Binding(get: { filming != nil }, set: { if !$0 { filming = nil } })) {
-                if let (m, id) = filming { NavigationStack { FormCameraView(movement: m, exerciseId: id) } }
+                if let f = filming { NavigationStack { FormCameraView(movement: f.0, exerciseId: f.1) } }
             }
             .alert("Discard this workout?", isPresented: $showDiscard) {
                 Button("Discard", role: .destructive) { store.data.discardWorkout(sessionId: sessionId); dismiss() }

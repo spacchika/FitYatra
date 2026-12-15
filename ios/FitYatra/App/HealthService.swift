@@ -147,7 +147,7 @@ final class HealthService: @unchecked Sendable {
     private func sum(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, from: Date, to: Date) async -> Double? {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
         let d = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(id), predicate: predicate), options: .cumulativeSum)
-        guard let stats = try? await d.result(for: store), let q = stats?.sumQuantity() else { return nil }
+        guard let stats = try? await d.result(for: store), let q = stats.sumQuantity() else { return nil }
         return q.doubleValue(for: unit)
     }
 }

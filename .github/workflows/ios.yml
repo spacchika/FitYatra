@@ -36,7 +36,7 @@ jobs:
           set -o pipefail
           xcodebuild -project FitYatra.xcodeproj -scheme FitYatra -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build | tee build.log | grep -E "error:|warning: .*FitYatra/|BUILD (SUCCEEDED|FAILED)" || true
+            CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-continue-building-after-errors' -IDEBuildingContinueBuildingAfterErrors=YES build | tee build.log | grep -E "error:|warning: .*FitYatra/|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
       - name: Package simulator app
