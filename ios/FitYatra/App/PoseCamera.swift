@@ -1,6 +1,7 @@
 import AVFoundation
 import Vision
 import UIKit
+import CoreImage
 import FitYatraCore
 
 /**
@@ -16,8 +17,12 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private var startTime: CMTime?
     private(set) var frontCamera = true
 
-    /** Called on the main thread with each analysed frame and the buffer size. */
-    var onFrame: ((PoseFrame, CGSize) -> Void)?
+    /**
+     * Called on the main thread with each analysed frame, the buffer size, and a closure that returns a
+     * half-size still of that frame (call it at once, only when the frame is worth keeping).
+     */
+    var onFrame: ((PoseFrame, CGSize, () -> CGImage?) -> Void)?
+    private static let ciContext = CIContext()
 
     // Recording
     private var writer: AVAssetWriter?
@@ -120,7 +125,13 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         }
         let frame = PoseFrame(timestampMs: ms, points: points)
         let size = CGSize(width: w, height: h)
-        DispatchQueue.main.async { self.onFrame?(frame, size) }
+        DispatchQueue.main.async {
+            self.onFrame?(frame, size) {
+                // The buffer is already upright and mirrored like the preview, so pose points line up with it.
+                let image = CIImage(cvPixelBuffer: pixels).transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+                return Self.ciContext.createCGImage(image, from: image.extent)
+            }
+        }
     }
 
     private func append(_ buffer: CMSampleBuffer, width: Int, height: Int, time: CMTime) {

@@ -79,7 +79,90 @@ final class FormAnalyzerTests: XCTestCase {
         XCTAssertEqual(FormExercise.forExerciseName("Front Squat"), .squat)
         XCTAssertEqual(FormExercise.forExerciseName("Bulgarian Split Squat"), .lunge)
         XCTAssertEqual(FormExercise.forExerciseName("Romanian Deadlift"), .hinge)
-        XCTAssertNil(FormExercise.forExerciseName("Leg Curl"))
+        XCTAssertEqual(FormExercise.forExerciseName("Leg Curl"), .general)
+        XCTAssertEqual(FormExercise.forExerciseName("Bench Press"), .benchPress)
+        XCTAssertEqual(FormExercise.forExerciseName("Incline Dumbbell Press"), .benchPress)
+        XCTAssertEqual(FormExercise.forExerciseName("Dumbbell Shoulder Press"), .overheadPress)
+        XCTAssertEqual(FormExercise.forExerciseName("Barbell Row"), .row)
+        XCTAssertEqual(FormExercise.forExerciseName("Upright Row"), .general)
+        XCTAssertEqual(FormExercise.forExerciseName("Lat Pulldown"), .verticalPull)
+        XCTAssertEqual(FormExercise.forExerciseName("Lateral Raises"), .raise)
+        XCTAssertEqual(FormExercise.forExerciseName("Tricep Pushdown"), .tricepExtension)
+        XCTAssertEqual(FormExercise.forExerciseName("Diamond Push-ups"), .pushUp)
+    }
+
+    /** Side-on arm (left side visible): torso upright or leaning, elbow at the given angle. */
+    func armFrame(_ t: Int64, elbow elbowDeg: Double, lean leanDeg: Double = 0) -> PoseFrame {
+        let hip = P(300, 600, 0.95)
+        let l = leanDeg * .pi / 180
+        let shoulder = P(hip.x + 200 * sin(l), hip.y - 200 * cos(l), 0.95)
+        let elbow = P(shoulder.x, shoulder.y + 120, 0.95)
+        let r = .pi - elbowDeg * .pi / 180
+        let wrist = P(elbow.x + 110 * sin(r), elbow.y + 110 * cos(r), 0.95)
+        let hidden = P(0, 0, 0.05)
+        return PoseFrame(timestampMs: t, points: [
+            .leftHip: hip, .leftShoulder: shoulder, .leftElbow: elbow, .leftWrist: wrist,
+            .leftKnee: P(hip.x, hip.y + 200, 0.95), .leftAnkle: P(hip.x, hip.y + 400, 0.95),
+            .rightHip: hidden, .rightShoulder: hidden, .rightElbow: hidden, .rightWrist: hidden, .rightKnee: hidden, .rightAnkle: hidden
+        ])
+    }
+
+    @discardableResult
+    func runArm(_ a: FormAnalyzer, _ reps: Int, low: Double, high: Double = 175, lean: Double = 0) -> [LiveFeedback] {
+        var t: Int64 = 0
+        var out: [LiveFeedback] = []
+        for _ in 0..<reps {
+            let down = (0...20).map { high - (high - low) * Double($0) / 20 }
+            for e in down + down.reversed() { out.append(a.onFrame(armFrame(t, elbow: e, lean: lean))); t += 50 }
+        }
+        for _ in 0..<10 { out.append(a.onFrame(armFrame(t, elbow: high, lean: lean))); t += 50 }
+        return out
+    }
+
+    func testRowFlagsShortPullAndUprightTorsoWithSnapshots() {
+        let a = FormAnalyzer(exercise: .row)
+        let live = runArm(a, 3, low: 103, lean: 10)
+        let s = a.finish()
+        XCTAssertEqual(s.reps, 3)
+        XCTAssertTrue(s.issues.contains { $0.code == "row_short" })
+        XCTAssertTrue(s.issues.contains { $0.code == "row_upright" })
+        let scored = a.takeScoredReps()
+        XCTAssertEqual(scored.count, 3)
+        let short = scored[0].deviations.first { $0.issue.code == "row_short" }!
+        XCTAssertEqual(short.keyFrame, .bottom)
+        XCTAssertGreaterThan(short.off, 0)
+        if case .angle = short.ghost {} else { XCTFail("expected an angle ghost") }
+        XCTAssertTrue(live.contains { $0.metrics.contains { $0.label == "Elbow angle" } })
+        XCTAssertTrue(live.contains { $0.keyFrame == .bottom })
+        XCTAssertTrue(live.contains { $0.scoreSoFar != nil })
+    }
+
+    func testCleanRowHasNoDeviations() {
+        let a = FormAnalyzer(exercise: .row)
+        runArm(a, 3, low: 70, lean: 45)
+        let s = a.finish()
+        XCTAssertEqual(s.reps, 3)
+        XCTAssertTrue(s.issues.isEmpty, "\(s.issues)")
+        XCTAssertTrue(a.takeScoredReps().allSatisfy { $0.deviations.isEmpty && $0.score == 100 })
+    }
+
+    func testBenchFlagsPartialRange() {
+        let a = FormAnalyzer(exercise: .benchPress)
+        runArm(a, 3, low: 108)
+        XCTAssertTrue(a.finish().issues.contains { $0.code == "bench_depth" })
+    }
+
+    func testGeneralModeFindsMovingJointAndCountsReps() {
+        let a = FormAnalyzer(exercise: .general)
+        runArm(a, 4, low: 60)
+        XCTAssertGreaterThanOrEqual(a.finish().reps, 3)
+    }
+
+    func testGhostGeometryReachesTarget() {
+        let a = P(0, 0), b = P(0, 100), c = P(100, 100)
+        XCTAssertEqual(PoseMath.angle(a, b, PoseMath.targetForAngle(a, b, c, 45)), 45, accuracy: 0.5)
+        let up = PoseMath.targetForLean(P(0, 100), P(50, 10), 10)
+        XCTAssertEqual(PoseMath.leanFromVertical(P(0, 100), up), 10, accuracy: 0.5)
     }
     func testIssueRoundTrip() {
         let s = FormSummary(exercise: .squat, reps: 1, durationSeconds: 1, formScore: 70, postureScore: 90, metrics: [], issues: [FormIssue("x", "Knees caving in", "Push knees out", occurrences: 3)])
