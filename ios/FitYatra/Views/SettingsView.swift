@@ -35,7 +35,10 @@ struct SettingsView: View {
                 TextField("Injuries or limitations", text: $store.data.settings.limitations, axis: .vertical)
             }
             Section("Training") {
-                Picker("Units", selection: $store.data.settings.unitSystem) { Text("kg").tag("kg"); Text("lb").tag("lb") }
+                Picker("Weight units", selection: Binding(get: { store.data.settings.unitSystem }, set: { store.data.changeWeightUnit(to: $0) })) {
+                    ForEach(WeightUnits.all, id: \.self) { Text($0).tag($0) }
+                }
+                Text("Switching converts your logged sets, plan targets and body weight.").font(.caption).foregroundStyle(.secondary)
                 Stepper("Default rest: \(store.data.settings.restTimerDefault)s", value: $store.data.settings.restTimerDefault, in: 30...300, step: 15)
                 Stepper("Deload every \(store.data.settings.deloadFrequencyWeeks) weeks", value: $store.data.settings.deloadFrequencyWeeks, in: 0...16)
                 Stepper("Deload weight drop: \(store.data.settings.deloadWeightDropPercent)%", value: $store.data.settings.deloadWeightDropPercent, in: 10...70, step: 5)

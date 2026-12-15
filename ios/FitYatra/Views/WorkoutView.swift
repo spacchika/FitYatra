@@ -74,6 +74,7 @@ struct WorkoutView: View {
                                             },
                                             onDelete: { store.data.deleteSet($0) },
                                             onFilm: FormExercise.forExerciseName(item.exercise.name).map { m in { filming = (m, item.exercise.id) } })
+                            .id("\(item.id)-\(unit)")
                         }
                         Button { showPicker = true } label: { Label("Add exercise", systemImage: "plus").frame(maxWidth: .infinity) }
                             .buttonStyle(.bordered)
