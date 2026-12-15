@@ -17,6 +17,8 @@ data class CoachData(
     val recovery: List<RecoveryLog>,
     val formAnalyses: List<FormAnalysis>,
     val bodyMetrics: List<BodyMetric>,
+    /** Health Connect readiness, newest first. */
+    val readiness: List<DailyReadiness> = emptyList(),
     val today: LocalDate = LocalDate.now()
 ) {
     val unit get() = settings.unitSystem
@@ -99,6 +101,18 @@ object CoachContext {
                 appendLine("- ${fmt.format(r.date.toLocalDate())}: sleep ${Progression.fmt(r.sleepHours)}h (quality ${r.sleepQuality}), energy ${r.energy}, soreness ${r.soreness}, stress ${r.stress}" +
                         (if (r.soreAreas.isNotBlank()) ", sore: ${r.soreAreas}" else "") + ", readiness ${ready.score}/100" +
                         (if (r.notes.isNotBlank()) ", note: ${r.notes}" else ""))
+            }
+        }
+
+        if (d.readiness.isNotEmpty()) {
+            appendLine()
+            appendLine("HEALTH CONNECT READINESS (1-10, calculated on the phone; newest first)")
+            d.readiness.take(7).forEach { r ->
+                val day = LocalDate.ofEpochDay(r.epochDay)
+                if (r.score == null) appendLine("- ${fmt.format(day)}: no data")
+                else appendLine("- ${fmt.format(day)}: ${r.score}/10 ${r.label}; " +
+                        ReadinessScore.parseComponents(r.detailsJson).joinToString("; ") { "${it.label} ${it.value}" } +
+                        (if (r.adjustmentStatus == AdjustmentStatus.ACCEPTED) "; workout adjusted" else ""))
             }
         }
 
