@@ -166,6 +166,8 @@ struct FormCameraView: View {
                 if capturedIssues > 0 {
                     Text("📸 \(capturedIssues) form \(capturedIssues == 1 ? "issue" : "issues") captured").font(.caption).foregroundStyle(.yellow)
                 }
+            } else if running {
+                Text("Starting… step into frame").font(.subheadline)
             } else {
                 Text(movement.cameraTip).font(.subheadline)
                 if movement == .general {

@@ -137,6 +137,29 @@ final class FormAnalyzerTests: XCTestCase {
         XCTAssertTrue(live.contains { $0.scoreSoFar != nil })
     }
 
+    func testTimingMetricsShowLive() {
+        let a = FormAnalyzer(exercise: .row)
+        let live = runArm(a, 3, low: 70, lean: 45)
+        XCTAssertTrue(live.allSatisfy { $0.metrics.contains { $0.label == "Set time" } })
+        XCTAssertEqual(live.last?.metrics.first { $0.label == "Rep-to-rep" }?.value, "2.1 s")
+        XCTAssertTrue(live.last?.metrics.contains { $0.label == "Avg rep-to-rep" } ?? false)
+        let out = a.onFrame(PoseFrame(timestampMs: 99_000, points: [:]))
+        XCTAssertTrue(out.metrics.contains { $0.label == "Set time" })
+    }
+
+    func testPlankShowsHoldTimeLive() {
+        let a = FormAnalyzer(exercise: .plank)
+        var last: LiveFeedback?
+        for i in 0...40 {
+            last = a.onFrame(PoseFrame(timestampMs: Int64(i * 100), points: [
+                .leftShoulder: P(100, 300), .leftHip: P(300, 300), .leftAnkle: P(500, 300),
+                .rightShoulder: P(0, 0, 0.05), .rightHip: P(0, 0, 0.05), .rightAnkle: P(0, 0, 0.05)
+            ]))
+        }
+        XCTAssertEqual(last?.metrics.first { $0.label == "Hold time" }?.value, "0:04")
+        XCTAssertTrue(last?.metrics.first { $0.label == "Good-form hold" }?.value.hasPrefix("0:04") ?? false)
+    }
+
     func testCleanRowHasNoDeviations() {
         let a = FormAnalyzer(exercise: .row)
         runArm(a, 3, low: 70, lean: 45)

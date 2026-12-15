@@ -72,6 +72,14 @@ public final class FormAnalyzer {
     private var lastRepSeconds: Double?
     private var scored: [RepResult] = []
 
+    // Timing shown live
+    private var movementStartTs: Int64 = -1
+    private var lastRepDoneTs: Int64 = -1
+    private var repIntervals: [Double] = []
+    private var goodHoldMs: Int64 = 0
+    private var streakMs: Int64 = 0
+    private var bestStreakMs: Int64 = 0
+
     public init(exercise: FormExercise) {
         self.exercise = exercise
         switch exercise {
@@ -109,19 +117,21 @@ public final class FormAnalyzer {
             let anyVisible = f.order.contains { $0.hasPrefix("chain_") }
             return LiveFeedback(reps: 0, phase: anyVisible ? "Calibrating" : "Not in frame", angle: nil,
                                 cue: anyVisible ? "Start your first rep so the joint that moves can be found" : "Step back so your body is visible",
-                                bodyInFrame: anyVisible, holdSeconds: 0, elapsedSeconds: elapsed)
+                                bodyInFrame: anyVisible, holdSeconds: 0, metrics: timingMetrics(frame.timestampMs), elapsedSeconds: elapsed)
         }
         guard let main = f.values[Self.main] else {
             lastVisibleTs = -1
+            streakMs = 0
             return LiveFeedback(reps: reps, phase: "Not in frame", angle: nil, cue: "Step back so your whole body is visible",
-                                bodyInFrame: false, holdSeconds: Int(visibleMs / 1000),
+                                bodyInFrame: false, holdSeconds: Int(visibleMs / 1000), metrics: timingMetrics(frame.timestampMs),
                                 lastRepScore: lastRepScore, scoreSoFar: scoreSoFar(), elapsedSeconds: elapsed)
         }
-        if lastVisibleTs >= 0 { visibleMs += min(max(frame.timestampMs - lastVisibleTs, 0), 500) }
+        let dt: Int64 = lastVisibleTs >= 0 ? min(max(frame.timestampMs - lastVisibleTs, 0), 500) : 0
+        visibleMs += dt
         lastVisibleTs = frame.timestampMs
         for k in f.order where !k.hasPrefix("chain_") { featureSums.add(k, f.values[k]!) }
 
-        if exercise.isHold { return onHoldFrame(f.values, elapsed) }
+        if exercise.isHold { return onHoldFrame(f.values, elapsed, dt, frame.timestampMs) }
 
         let s = smoothed.map { $0 * 0.5 + main * 0.5 } ?? main
         smoothed = s
@@ -134,11 +144,12 @@ public final class FormAnalyzer {
         switch phase {
         case .unknown:
             if s > r.up { phase = .top; topAngle = s; topFeatures = f.values; key = .top; lastKeyTop = s }
-            else if s < r.down { phase = .bottom; repStartTs = frame.timestampMs }
+            else if s < r.down { phase = .bottom; repStartTs = frame.timestampMs; if movementStartTs < 0 { movementStartTs = frame.timestampMs } }
         case .top:
             if s < r.down {
                 // The previous rep's lockout is known now; score it, then start the next rep.
                 if pendingRep { scorePendingRep(frame.timestampMs) }
+                if movementStartTs < 0 { movementStartTs = frame.timestampMs }
                 phase = .bottom
                 resetRep(frame.timestampMs)
             }
@@ -149,6 +160,10 @@ public final class FormAnalyzer {
                 pendingRep = true
                 prevRepEndTs = repEndTs
                 repEndTs = frame.timestampMs
+                // Rep-to-rep time: from the previous rep's finish (or the first movement) to this one's.
+                let from = lastRepDoneTs >= 0 ? lastRepDoneTs : movementStartTs
+                if from >= 0 && frame.timestampMs > from { repIntervals.append(Double(frame.timestampMs - from) / 1000) }
+                lastRepDoneTs = frame.timestampMs
                 topAngle = s; topFeatures = f.values
                 key = .top; lastKeyTop = s
             }
@@ -250,9 +265,11 @@ public final class FormAnalyzer {
         return min(max(Int((100 - penalty).rounded()), 0), 100)
     }
 
-    private func onHoldFrame(_ f: [String: Double], _ elapsed: Int) -> LiveFeedback {
+    private func onHoldFrame(_ f: [String: Double], _ elapsed: Int, _ dt: Int64, _ ts: Int64) -> LiveFeedback {
         var cue: String?
-        var metrics: [LiveMetric] = []
+        let goodNow = exercise != .plank || (f[Self.main] ?? 0) >= 163
+        if goodNow { goodHoldMs += dt; streakMs += dt; bestStreakMs = max(bestStreakMs, streakMs) } else { streakMs = 0 }
+        var metrics: [LiveMetric] = timingMetrics(ts)
         let side = sideOf(f)
         if exercise == .plank {
             let line = f[Self.main]!
@@ -290,6 +307,8 @@ public final class FormAnalyzer {
         if !repDurations.isEmpty { metrics.set("avgRepSeconds", round1(avg(repDurations))) }
         if !repRoms.isEmpty { metrics.set("avgRangeOfMotion", round1(avg(repRoms))) }
         if exercise.isHold { metrics.set("holdSeconds", Double(visibleMs) / 1000) }
+        if exercise == .plank { metrics.set("goodHoldSeconds", Double(goodHoldMs) / 1000) }
+        if !repIntervals.isEmpty { metrics.set("avgRepToRepSeconds", round1(avg(repIntervals))) }
 
         let m = metrics.values
         let posture = postureScore(m)
@@ -506,9 +525,37 @@ public final class FormAnalyzer {
         default:
             break
         }
-        if let t = lastRepSeconds { out.append(LiveMetric(label: "Last rep", value: String(format: "%.1f s", t), status: tempoCheck && t < 1 ? .bad : .info)) }
+        return timingMetrics(lastTs) + out
+    }
+
+    /** Live clock metrics, shown on every frame (also when the body is out of frame). */
+    private func timingMetrics(_ ts: Int64) -> [LiveMetric] {
+        var out: [LiveMetric] = []
+        let setMs = firstTs >= 0 ? ts - firstTs : 0
+        out.append(LiveMetric(label: "Set time", value: clock(setMs)))
+        if exercise.isHold {
+            out.append(LiveMetric(label: "Hold time", value: clock(visibleMs)))
+            if exercise == .plank {
+                let pct = visibleMs > 0 ? Int(100 * goodHoldMs / visibleMs) : 100
+                out.append(LiveMetric(label: "Good-form hold", value: "\(clock(goodHoldMs)) (\(pct)%)", status: pct >= 80 ? .good : (pct >= 60 ? .warn : .bad)))
+                out.append(LiveMetric(label: "Current streak", value: clock(streakMs)))
+                out.append(LiveMetric(label: "Best streak", value: clock(bestStreakMs)))
+            } else {
+                out.append(LiveMetric(label: "Time left", value: clock(max(10_000 - setMs, 0))))
+            }
+            return out
+        }
+        let since = lastRepDoneTs >= 0 ? lastRepDoneTs : movementStartTs
+        out.append(LiveMetric(label: reps == 0 ? "First rep" : "This rep", value: since >= 0 ? String(format: "%.1f s", Double(ts - since) / 1000) : "–",
+                              status: since >= 0 && reps > 0 && ts - since > 8000 ? .warn : .info))
+        if let last = repIntervals.last {
+            out.append(LiveMetric(label: "Rep-to-rep", value: String(format: "%.1f s", last), status: tempoCheck && last < 1 ? .bad : .info))
+        }
+        if repIntervals.count >= 2 { out.append(LiveMetric(label: "Avg rep-to-rep", value: String(format: "%.1f s", avg(repIntervals)))) }
         return out
     }
+
+    private func clock(_ ms: Int64) -> String { let sec = Int(ms / 1000); return String(format: "%d:%02d", sec / 60, sec % 60) }
 
     // MARK: Rules
 
