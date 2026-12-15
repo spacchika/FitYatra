@@ -1,0 +1,11 @@
+{
+  "": {
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCorePackageTests.build/master.swiftdeps"
+  },
+  "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCorePackageTests.derived/runner.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCorePackageTests.build/runner.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCorePackageTests.build/runner.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCorePackageTests.build/runner~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCorePackageTests.build/runner.swiftdeps"
+  }
+}

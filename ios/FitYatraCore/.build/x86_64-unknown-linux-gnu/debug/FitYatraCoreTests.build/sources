@@ -1,0 +1,7 @@
+/pkg/Tests/FitYatraCoreTests/AdjustmentTests.swift
+/pkg/Tests/FitYatraCoreTests/AppDataTests.swift
+/pkg/Tests/FitYatraCoreTests/CoachTests.swift
+/pkg/Tests/FitYatraCoreTests/FormAnalyzerTests.swift
+/pkg/Tests/FitYatraCoreTests/ProgramGeneratorTests.swift
+/pkg/Tests/FitYatraCoreTests/ProgressionTests.swift
+/pkg/Tests/FitYatraCoreTests/ReadinessTests.swift

@@ -1,0 +1,83 @@
+{
+  "": {
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/master.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/AI.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AI.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AI.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AI~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AI.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Adjustment.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Adjustment.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Adjustment.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Adjustment~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Adjustment.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/AppData.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AppData.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AppData.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AppData~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/AppData.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Coach.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Coach.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Coach.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Coach~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Coach.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/FormAnalyzer.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/FormAnalyzer.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/FormAnalyzer.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/FormAnalyzer~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/FormAnalyzer.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Models.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Models.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Models.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Models~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Models.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Pose.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Pose.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Pose.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Pose~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Pose.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/PrefilledData.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/PrefilledData.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/PrefilledData.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/PrefilledData~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/PrefilledData.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Profile.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Profile.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Profile.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Profile~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Profile.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/ProgramGenerator.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/ProgramGenerator.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/ProgramGenerator.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/ProgramGenerator~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/ProgramGenerator.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Progression.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Progression.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Progression.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Progression~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Progression.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/Readiness.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Readiness.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Readiness.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Readiness~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/Readiness.swiftdeps"
+  },
+  "/pkg/Sources/FitYatraCore/TrainingStats.swift": {
+    "dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/TrainingStats.d",
+    "object": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/TrainingStats.swift.o",
+    "swiftmodule": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/TrainingStats~partial.swiftmodule",
+    "swift-dependencies": "/pkg/.build/x86_64-unknown-linux-gnu/debug/FitYatraCore.build/TrainingStats.swiftdeps"
+  }
+}
