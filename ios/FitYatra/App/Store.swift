@@ -37,8 +37,34 @@ final class Store {
         var loaded = AppData()
         if let bytes = try? Data(contentsOf: self.fileURL), let d = try? AppData.decode(bytes) { loaded = d }
         loaded.ensureSeedData()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-FitYatraDemo") { loaded = Self.demoData() }
+        #endif
         data = loaded
     }
+
+    #if DEBUG
+    /** Sample data for simulator screenshots: a plan and a low readiness morning with a suggested change. */
+    static func demoData(now: Date = Date()) -> AppData {
+        var d = AppData()
+        d.ensureSeedData()
+        d.settings.onboardingComplete = true
+        d.settings.displayName = "Santosh"
+        d.settings.healthEnabled = true
+        d.createPlan(ProgramGenerator.generate(TraineeProfile(goal: .buildMuscle, experience: .intermediate, daysPerWeek: 4)), goal: .buildMuscle, activate: true)
+        let metrics = HealthMetrics(sleepMinutes: 350, deepMinutes: 50, remMinutes: 60, awakeMinutes: 30, hasSleepStages: true,
+                                    restingHeartRate: 60, restingHeartRateBaseline: 55, hrv: 48, hrvBaseline: 62, stepsYesterday: 9000, stepsBaseline: 8000)
+        guard var row = d.storeReadiness(metrics: metrics, force: true, now: now), let result = row.result, let plan = d.activePlan else { return d }
+        let day = d.nextPlanDay(plan)
+        let planned = d.todayExercises(plan: plan, planDay: day, today: now)
+        let adj = PlanAdjuster.rules(level: result.level, score: result.score, planId: plan.id, planDay: day, planned: planned, unit: d.settings.unitSystem)
+        row.adjustmentStatus = AdjustmentStatus.suggested
+        row.adjustmentJson = adj.toJson()
+        row.adjustmentSource = "rules"
+        d.saveReadiness(row)
+        return d
+    }
+    #endif
 
     // MARK: Persistence
 
@@ -52,6 +78,9 @@ final class Store {
     }
 
     func saveNow() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-FitYatraDemo") { return }
+        #endif
         do { try data.encoded().write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
         catch { toast = "Could not save: \(error.localizedDescription)" }
     }

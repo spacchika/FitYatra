@@ -52,6 +52,13 @@ jobs:
           xcrun simctl io "$UDID" screenshot shot.png
           sips -Z 700 shot.png --out small.png >/dev/null
           echo "SCREENSHOT-BEGIN"; base64 -i small.png; echo "SCREENSHOT-END"
+          # Today screen with sample data (debug builds only)
+          xcrun simctl terminate "$UDID" com.fityatra.app
+          xcrun simctl launch "$UDID" com.fityatra.app -FitYatraDemo
+          sleep 12
+          xcrun simctl io "$UDID" screenshot today.png
+          sips -Z 700 today.png --out today-small.png >/dev/null
+          echo "SCREENSHOT2-BEGIN"; base64 -i today-small.png; echo "SCREENSHOT2-END"
 
       - name: Package simulator app
         working-directory: ios/build/Build/Products/Debug-iphonesimulator
