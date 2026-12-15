@@ -15,6 +15,7 @@ class AppContainer(app: Application) {
     val coach = CoachService(repository, apiKeys)
     val backup = BackupManager(database)
     val recordingsDir = java.io.File(app.filesDir, "form_recordings").apply { mkdirs() }
+    val snapshots = com.fityatra.app.pose.FormSnapshotStore(java.io.File(app.filesDir, "form_snapshots").apply { mkdirs() })
 }
 
 class FitYatraApp : Application() {

@@ -136,7 +136,7 @@ fun WorkoutScreen(nav: NavHostController, sessionId: Long) {
                     item = item, unit = unit, logged = sets.filter { it.exerciseId == item.exercise.id },
                     onLog = { reps, w, rpe -> vm.logSet(item, reps, w, rpe) },
                     onDelete = { vm.deleteSet(it) },
-                    onFilm = FormExercise.forExerciseName(item.exercise.name)?.let { m -> { nav.navigate(Routes.formCamera(m.name, item.exercise.id)) } }
+                    onFilm = { nav.navigate(Routes.formCamera(FormExercise.forExerciseName(item.exercise.name).name, item.exercise.id)) }
                 )
             }
             item {

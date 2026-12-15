@@ -64,7 +64,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         message = "New plan created and activated"
     }
 
-    fun recordingsSizeMb(): Double = (c.recordingsDir.listFiles()?.sumOf { it.length() } ?: 0L) / 1_048_576.0
+    fun recordingsSizeMb(): Double = ((c.recordingsDir.listFiles()?.sumOf { it.length() } ?: 0L) + c.snapshots.sizeBytes()) / 1_048_576.0
 
     fun export(uri: android.net.Uri, context: android.content.Context) = viewModelScope.launch {
         message = try {
