@@ -29,6 +29,7 @@ struct HomeView: View {
             .padding()
         }
         .background(Color(.systemGroupedBackground))
+        .overlay(alignment: .bottomTrailing) { AssistantOrbButton() }
         .navigationTitle(d.settings.displayName.isEmpty ? "Today" : "Hi, \(d.settings.displayName)")
         .toolbar { NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") } }
         .refreshable { await store.refreshReadiness() }

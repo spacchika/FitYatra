@@ -35,6 +35,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSupportsIndirectInputEvents: true
         NSCameraUsageDescription: FitYatra uses the camera to track your body position and check your exercise form. Video is analysed on this iPhone.
+        NSMicrophoneUsageDescription: Yatri, your voice coach, listens when you tap the orb or answer a question, so you can talk instead of type.
+        NSSpeechRecognitionUsageDescription: FitYatra turns what you say to Yatri into text so it can answer you. On supported iPhones this happens on the device.
         NSHealthShareUsageDescription: FitYatra reads sleep, heart rate variability, resting heart rate, breathing rate, blood oxygen, steps and exercise to calculate your daily readiness score on this iPhone.
         NSHealthUpdateUsageDescription: FitYatra does not write to Apple Health.
         BGTaskSchedulerPermittedIdentifiers: [com.fityatra.app.readiness]

@@ -23,8 +23,10 @@ struct SectionCard<Content: View, Action: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
+        .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
     }
 }
 
@@ -33,12 +35,15 @@ struct StatTile: View {
     var value: String
     var body: some View {
         VStack(spacing: 2) {
-            Text(value).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(.title3.bold()).fontDesign(.rounded).lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.vertical, 14)
+        .background(
+            LinearGradient(colors: [Color.teal.opacity(0.16), Color.indigo.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
     }
 }
 
@@ -72,8 +77,8 @@ struct ScoreBadge: View {
             Text(text)
                 .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
                 .frame(width: size, height: size)
-                .background(color.opacity(0.25), in: Circle())
-                .overlay(Circle().stroke(color, lineWidth: 3))
+                .background(RadialGradient(colors: [color.opacity(0.08), color.opacity(0.28)], center: .center, startRadius: 0, endRadius: size / 2), in: Circle())
+                .overlay(Circle().stroke(AngularGradient(colors: [color.opacity(0.6), color, color.opacity(0.6)], center: .center), lineWidth: max(3, size / 14)))
             if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
         }
     }
@@ -83,9 +88,9 @@ struct Pill: View {
     var text: String
     var color: Color = .secondary
     var body: some View {
-        Text(text).font(.caption.weight(.medium))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(color.opacity(0.18), in: Capsule())
+        Text(text).font(.caption.weight(.semibold))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(color.opacity(0.16), in: Capsule())
     }
 }
 

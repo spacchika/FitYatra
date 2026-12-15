@@ -29,6 +29,17 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    /** Full-screen layers over the tabs: the voice coach, and a workout it started. */
+    private enum Cover: Identifiable {
+        case assistant
+        case workout(Int64)
+        var id: String { if case .workout(let w) = self { return "workout-\(w)" }; return "assistant" }
+    }
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var cover: Cover?
+    @State private var wasInBackground = false
+
     var body: some View {
         TabView {
             NavigationStack { HomeView() }.tabItem { Label("Today", systemImage: "house") }
@@ -36,6 +47,29 @@ struct MainTabs: View {
             NavigationStack { FormHubView() }.tabItem { Label("Form", systemImage: "figure.strengthtraining.traditional") }
             NavigationStack { CoachView() }.tabItem { Label("Coach", systemImage: "sparkles") }
             NavigationStack { ProgressScreen() }.tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+        }
+        .environment(\.openAssistant) { cover = .assistant }
+        .fullScreenCover(item: $cover) { c in
+            switch c {
+            case .assistant:
+                AssistantView(onStartWorkout: { cover = .workout($0) }, onClose: { cover = nil })
+            case .workout(let id):
+                NavigationStack {
+                    WorkoutView(sessionId: id)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { cover = nil } } }
+                }
+            }
+        }
+        .onAppear {
+            // Yatri greets you as the app opens (once a day by default).
+            if AssistantPrefs.shouldGreet() { AssistantPrefs.markGreeted(); cover = .assistant }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wasInBackground = true }
+            else if phase == .active, wasInBackground {
+                wasInBackground = false
+                if cover == nil, AssistantPrefs.shouldGreet(foreground: true) { cover = .assistant }
+            }
         }
     }
 }
