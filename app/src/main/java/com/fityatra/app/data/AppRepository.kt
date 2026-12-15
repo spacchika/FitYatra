@@ -1,0 +1,259 @@
+package com.fityatra.app.data
+
+import com.fityatra.app.ai.CoachData
+import com.fityatra.app.data.entities.*
+import com.fityatra.app.domain.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+
+/** Exercise in today's workout with its plan targets and suggested next numbers. */
+data class WorkoutItem(
+    val planExercise: WorkoutPlanExercise?,
+    val exercise: Exercise,
+    val targetSets: Int,
+    val targetReps: Int,
+    val suggestedWeight: Double,
+    val suggestion: String?,
+    val lastTime: List<WorkoutSet>
+)
+
+/** Single entry point for all app data. */
+class AppRepository(private val db: FitYatraDatabase) {
+    private val categoryDao = db.categoryDao()
+    private val exerciseDao = db.exerciseDao()
+    private val planDao = db.workoutPlanDao()
+    private val planExerciseDao = db.workoutPlanExerciseDao()
+    private val sessionDao = db.workoutSessionDao()
+    private val setDao = db.workoutSetDao()
+    private val settingsDao = db.userSettingsDao()
+    private val formDao = db.formAnalysisDao()
+    private val recoveryDao = db.recoveryLogDao()
+    private val insightDao = db.coachInsightDao()
+    private val bodyDao = db.bodyMetricDao()
+
+    val database get() = db
+
+    // ---------- Setup ----------
+
+    suspend fun ensureSeedData() {
+        categoryDao.insertCategories(PrefilledData.categories)
+        for (e in PrefilledData.exercises) {
+            if (exerciseDao.findByName(e.name) != null) continue
+            // Keep the built-in id when it is free; otherwise let SQLite pick one.
+            if (exerciseDao.insertExercise(e) == -1L) exerciseDao.insertExercise(e.copy(id = 0))
+        }
+        if (settingsDao.get() == null) {
+            // Existing users (who already have plans) skip onboarding.
+            val hasPlans = planDao.getAllWorkoutPlansOnce().isNotEmpty()
+            settingsDao.save(UserSettings(onboardingComplete = hasPlans))
+        }
+    }
+
+    // ---------- Settings ----------
+
+    val settings: Flow<UserSettings> = settingsDao.observe().map { it ?: UserSettings() }
+    suspend fun getSettings(): UserSettings = settingsDao.get() ?: UserSettings()
+    suspend fun saveSettings(s: UserSettings) = settingsDao.save(s.copy(id = 1))
+
+    // ---------- Exercises ----------
+
+    val categories: Flow<List<Category>> = categoryDao.getAllCategories()
+    val exercises: Flow<List<Exercise>> = exerciseDao.getAllExercises()
+    suspend fun exerciseById(id: Long) = exerciseDao.getExerciseById(id)
+    suspend fun addExercise(name: String, categoryId: Long, description: String) =
+        exerciseDao.insertExercise(Exercise(name = name.trim(), categoryId = categoryId, description = description.trim(), isBuiltin = false))
+    suspend fun addCategory(name: String) = categoryDao.insertCategory(Category(name = name.trim()))
+    suspend fun deleteExercise(e: Exercise) { if (!e.isBuiltin) exerciseDao.deleteExercise(e) }
+
+    // ---------- Plans ----------
+
+    val plans: Flow<List<WorkoutPlan>> = planDao.getAllWorkoutPlans()
+    val activePlan: Flow<WorkoutPlan?> = planDao.observeActivePlan()
+    fun observePlan(id: Long) = planDao.observePlan(id)
+    fun planExercises(planId: Long) = planExerciseDao.getExercisesByPlan(planId)
+    suspend fun getActivePlan() = planDao.getActivePlan()
+
+    /** Saves a generated program, resolving every exercise name to a real library id. */
+    suspend fun createPlan(program: GeneratedProgram, goal: FitnessGoal, activate: Boolean, startDate: LocalDate = LocalDate.now()): Long {
+        val planId = planDao.insertWorkoutPlan(
+            WorkoutPlan(
+                name = program.name,
+                description = program.description,
+                daysPerWeek = program.daysPerWeek,
+                goal = goal.name,
+                startDate = startDate.toDate()
+            )
+        )
+        val rows = program.exercises.mapNotNull { pe ->
+            val ex = exerciseDao.findByName(pe.name) ?: return@mapNotNull null
+            WorkoutPlanExercise(
+                planId = planId, exerciseId = ex.id, dayOfWeek = pe.day, orderInDay = pe.order,
+                exerciseType = pe.type, sets = pe.sets, reps = pe.reps, restSeconds = pe.restSeconds, notes = pe.notes
+            )
+        }
+        planExerciseDao.insertWorkoutPlanExercises(rows)
+        if (activate) setActivePlan(planId)
+        return planId
+    }
+
+    suspend fun createEmptyPlan(name: String, description: String, daysPerWeek: Int, activate: Boolean): Long {
+        val id = planDao.insertWorkoutPlan(WorkoutPlan(name = name, description = description, daysPerWeek = daysPerWeek, startDate = LocalDate.now().toDate()))
+        if (activate) setActivePlan(id)
+        return id
+    }
+
+    suspend fun setActivePlan(planId: Long) {
+        planDao.deactivateAllPlans()
+        planDao.setActivePlan(planId)
+        planDao.getWorkoutPlanById(planId)?.let { if (it.startDate == null) planDao.updateWorkoutPlan(it.copy(isActive = true, startDate = Date())) }
+    }
+
+    suspend fun updatePlan(plan: WorkoutPlan) = planDao.updateWorkoutPlan(plan)
+    suspend fun deletePlan(plan: WorkoutPlan) = planDao.deleteWorkoutPlan(plan)
+
+    suspend fun addExerciseToPlan(planId: Long, day: Int, exerciseId: Long, sets: Int, reps: Int, weight: Double, rest: Int) {
+        val order = (planExerciseDao.getMaxOrderForDay(planId, day) ?: 0) + 1
+        planExerciseDao.insertWorkoutPlanExercise(
+            WorkoutPlanExercise(planId = planId, exerciseId = exerciseId, dayOfWeek = day, orderInDay = order, sets = sets, reps = reps, weight = weight, restSeconds = rest)
+        )
+    }
+
+    suspend fun updatePlanExercise(e: WorkoutPlanExercise) = planExerciseDao.updateWorkoutPlanExercise(e)
+    suspend fun deletePlanExercise(e: WorkoutPlanExercise) = planExerciseDao.deleteWorkoutPlanExercise(e)
+
+    suspend fun movePlanExercise(e: WorkoutPlanExercise, up: Boolean) {
+        val day = planExerciseDao.getExercisesForDay(e.planId, e.dayOfWeek).toMutableList()
+        val i = day.indexOfFirst { it.id == e.id }
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in day.indices) return
+        day.add(j, day.removeAt(i))
+        planExerciseDao.updateWorkoutPlanExercises(day.mapIndexed { idx, x -> x.copy(orderInDay = idx + 1) })
+    }
+
+    // ---------- Workouts ----------
+
+    val completedSessions: Flow<List<WorkoutSession>> = sessionDao.observeCompletedSessions()
+    val completedSets = setDao.observeCompletedSetsWithContext()
+    fun completedBetween(start: Date, end: Date) = sessionDao.getCompletedBetween(start, end)
+    fun setsForSession(id: Long) = setDao.observeSetsBySession(id)
+    suspend fun sessionById(id: Long) = sessionDao.getSessionById(id)
+    suspend fun inProgressSession() = sessionDao.getInProgressSession()
+
+    suspend fun nextPlanDay(plan: WorkoutPlan): Int =
+        Schedule.nextPlanDay(sessionDao.getLastCompletedForPlan(plan.id)?.planDay, plan.daysPerWeek)
+
+    suspend fun isDeloadNow(plan: WorkoutPlan, settings: UserSettings): Boolean {
+        val start = plan.startDate?.toLocalDate() ?: return false
+        return Progression.isDeloadWeek(Schedule.weeksSince(start, LocalDate.now()), settings.deloadFrequencyWeeks)
+    }
+
+    /** Resumes an unfinished workout, or starts the given plan day. */
+    suspend fun startWorkout(plan: WorkoutPlan, planDay: Int): Long {
+        inProgressSession()?.let { return it.id }
+        val deload = isDeloadNow(plan, getSettings())
+        return sessionDao.insertSession(WorkoutSession(planId = plan.id, date = Date(), planDay = planDay, isDeload = deload))
+    }
+
+    suspend fun workoutItems(session: WorkoutSession, extraExerciseIds: List<Long>): List<WorkoutItem> {
+        val settings = getSettings()
+        val planned = planExerciseDao.getExercisesForDay(session.planId, session.planDay)
+        val items = planned.mapNotNull { pe ->
+            val ex = exerciseDao.getExerciseById(pe.exerciseId) ?: return@mapNotNull null
+            buildItem(pe, ex, session, settings)
+        }.toMutableList()
+        val loggedIds = setDao.observeSetsBySessionOnce(session.id).map { it.exerciseId }
+        (extraExerciseIds + loggedIds).distinct().filter { id -> items.none { it.exercise.id == id } }.forEach { id ->
+            exerciseDao.getExerciseById(id)?.let { items += buildItem(null, it, session, settings) }
+        }
+        return items
+    }
+
+    private suspend fun buildItem(pe: WorkoutPlanExercise?, ex: Exercise, session: WorkoutSession, s: UserSettings): WorkoutItem {
+        val last = setDao.getLastPerformance(ex.id, session.id)
+        val sets = pe?.sets ?: 3
+        val reps = pe?.reps ?: 10
+        val next = Progression.suggestNext(sets, reps, last.map { SetResult(it.reps, it.weight, it.rpe) }, s.unitSystem, Progression.isLowerBody(ex.name))
+        var weight = next?.weight ?: pe?.weight ?: 0.0
+        var reason = next?.reason
+        if (session.isDeload && weight > 0) {
+            weight = Progression.deloadWeight(weight, s.deloadWeightDropPercent, s.unitSystem)
+            reason = "Deload week: ${100 - s.deloadWeightDropPercent}% of normal weight."
+        }
+        return WorkoutItem(pe, ex, sets, next?.reps ?: reps, weight, reason, last)
+    }
+
+    suspend fun logSet(sessionId: Long, exerciseId: Long, reps: Int, weight: Double, rpe: Int, restSeconds: Int): Long {
+        val count = setDao.observeSetsBySessionOnce(sessionId).count { it.exerciseId == exerciseId }
+        return setDao.insertSet(WorkoutSet(sessionId = sessionId, exerciseId = exerciseId, setNumber = count + 1, reps = reps, weight = weight, rpe = rpe, restSeconds = restSeconds))
+    }
+
+    suspend fun updateSet(set: WorkoutSet) = setDao.updateSet(set)
+    suspend fun deleteSet(set: WorkoutSet) = setDao.deleteSet(set)
+
+    suspend fun finishWorkout(sessionId: Long, effort: Int, notes: String) {
+        val s = sessionDao.getSessionById(sessionId) ?: return
+        val now = Date()
+        val minutes = ((now.time - s.date.time) / 60000).toInt().coerceIn(1, 600)
+        sessionDao.updateSession(s.copy(isCompleted = true, completedAt = now, durationMinutes = minutes, perceivedEffort = effort, notes = notes))
+    }
+
+    suspend fun discardWorkout(sessionId: Long) {
+        sessionDao.getSessionById(sessionId)?.let { sessionDao.deleteSession(it) }
+    }
+
+    // ---------- Form analyses ----------
+
+    val formAnalyses: Flow<List<FormAnalysis>> = formDao.observeAll()
+    fun observeFormAnalysis(id: Long) = formDao.observeById(id)
+    suspend fun formAnalysis(id: Long) = formDao.getById(id)
+    suspend fun saveFormAnalysis(a: FormAnalysis) = formDao.insert(a)
+    suspend fun updateFormAnalysis(a: FormAnalysis) = formDao.update(a)
+    suspend fun deleteFormAnalysis(a: FormAnalysis) {
+        a.videoPath?.let { File(it).delete() }
+        formDao.delete(a)
+    }
+    suspend fun deleteRecording(a: FormAnalysis) {
+        a.videoPath?.let { File(it).delete() }
+        formDao.update(a.copy(videoPath = null))
+    }
+
+    // ---------- Recovery, coach, body ----------
+
+    val recoveryLogs: Flow<List<RecoveryLog>> = recoveryDao.observeAll()
+    suspend fun saveRecovery(log: RecoveryLog) = recoveryDao.insert(log)
+    suspend fun deleteRecovery(log: RecoveryLog) = recoveryDao.delete(log)
+
+    val insights: Flow<List<CoachInsight>> = insightDao.observeAll()
+    suspend fun saveInsight(i: CoachInsight) = insightDao.insert(i)
+    suspend fun deleteInsight(i: CoachInsight) = insightDao.delete(i)
+
+    val bodyMetrics: Flow<List<BodyMetric>> = bodyDao.observeAll()
+    suspend fun saveBodyMetric(m: BodyMetric) = bodyDao.insert(m)
+    suspend fun deleteBodyMetric(m: BodyMetric) = bodyDao.delete(m)
+
+    suspend fun coachData(): CoachData {
+        val settings = getSettings()
+        val plan = planDao.getActivePlan()
+        val planEx = plan?.let { p ->
+            planExerciseDao.getExercisesByPlanOnce(p.id).mapNotNull { pe -> exerciseDao.getExerciseById(pe.exerciseId)?.let { pe to it.name } }
+        }.orEmpty()
+        val since = LocalDate.now().minusDays(90).toDate()
+        return CoachData(
+            settings = settings,
+            activePlan = plan,
+            planExercises = planEx,
+            sessions = sessionDao.getAllSessionsOnce(),
+            recentSets = setDao.getCompletedSetsSince(since),
+            recovery = recoveryDao.getRecent(14),
+            formAnalyses = formDao.getRecent(20),
+            bodyMetrics = bodyDao.getAllOnce()
+        )
+    }
+}
+
+fun LocalDate.toDate(): Date = Date.from(atStartOfDay(ZoneId.systemDefault()).toInstant())
+fun Date.toLocalDate(): LocalDate = toInstant().atZone(ZoneId.systemDefault()).toLocalDate()

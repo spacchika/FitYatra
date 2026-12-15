@@ -10,20 +10,32 @@ interface WorkoutSessionDao {
     @Query("SELECT * FROM workout_sessions ORDER BY date DESC")
     fun getAllSessions(): Flow<List<WorkoutSession>>
 
-    @Query("SELECT * FROM workout_sessions WHERE planId = :planId ORDER BY date DESC")
-    fun getSessionsByPlan(planId: Long): Flow<List<WorkoutSession>>
+    @Query("SELECT * FROM workout_sessions")
+    suspend fun getAllSessionsOnce(): List<WorkoutSession>
+
+    @Query("SELECT * FROM workout_sessions WHERE isCompleted = 1 ORDER BY date DESC")
+    fun observeCompletedSessions(): Flow<List<WorkoutSession>>
+
+    @Query("SELECT * FROM workout_sessions WHERE isCompleted = 1 ORDER BY date DESC LIMIT :limit")
+    suspend fun getRecentCompleted(limit: Int): List<WorkoutSession>
+
+    @Query("SELECT * FROM workout_sessions WHERE isCompleted = 1 AND planId = :planId ORDER BY date DESC LIMIT 1")
+    suspend fun getLastCompletedForPlan(planId: Long): WorkoutSession?
+
+    @Query("SELECT * FROM workout_sessions WHERE isCompleted = 0 ORDER BY date DESC LIMIT 1")
+    suspend fun getInProgressSession(): WorkoutSession?
 
     @Query("SELECT * FROM workout_sessions WHERE id = :id")
     suspend fun getSessionById(id: Long): WorkoutSession?
 
-    @Query("SELECT * FROM workout_sessions WHERE date BETWEEN :startDate AND :endDate ORDER BY date")
-    fun getSessionsBetweenDates(startDate: Date, endDate: Date): Flow<List<WorkoutSession>>
-
-    @Query("SELECT * FROM workout_sessions WHERE isDeload = 1 ORDER BY date DESC")
-    fun getDeloadSessions(): Flow<List<WorkoutSession>>
+    @Query("SELECT * FROM workout_sessions WHERE isCompleted = 1 AND date BETWEEN :startDate AND :endDate ORDER BY date")
+    fun getCompletedBetween(startDate: Date, endDate: Date): Flow<List<WorkoutSession>>
 
     @Insert
     suspend fun insertSession(session: WorkoutSession): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(sessions: List<WorkoutSession>)
 
     @Update
     suspend fun updateSession(session: WorkoutSession)

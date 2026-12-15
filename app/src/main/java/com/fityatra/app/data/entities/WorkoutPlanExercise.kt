@@ -2,6 +2,7 @@ package com.fityatra.app.data.entities
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(
@@ -19,14 +20,16 @@ import androidx.room.PrimaryKey
             childColumns = ["exerciseId"],
             onDelete = ForeignKey.CASCADE
         )
-    ]
+    ],
+    indices = [Index("planId"), Index("exerciseId")]
 )
 data class WorkoutPlanExercise(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val planId: Long,
     val exerciseId: Long,
-    val dayOfWeek: Int, // 1=Monday, 2=Tuesday, etc.
+    /** Plan day number, 1..daysPerWeek (not a calendar weekday). */
+    val dayOfWeek: Int,
     val orderInDay: Int,
     val exerciseType: String = "main", // "warmup", "main", "cooldown"
     val sets: Int = 3,
