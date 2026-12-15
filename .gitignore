@@ -7,3 +7,10 @@ build/
 /captures
 .externalNativeBuild
 .cxx
+
+# iOS
+ios/FitYatra.xcodeproj/
+ios/build/
+ios/FitYatraCore/.build/
+ios/FitYatra/Resources/Info.plist
+ios/FitYatra/Resources/FitYatra.entitlements

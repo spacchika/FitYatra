@@ -195,6 +195,17 @@ extension AppData {
         }
     }
 
+    /** A plan day's items as planned (no readiness change), for previews outside a workout. */
+    public func plannedItems(plan: WorkoutPlan, planDay: Int, today: Date = Date()) -> [WorkoutItem] {
+        let preview = WorkoutSession(id: -1, planId: plan.id, date: today, isDeload: isDeloadNow(plan, today: today), planDay: planDay)
+        return planRows(plan.id, day: planDay).compactMap { pe in exercise(pe.exerciseId).map { buildItem(pe, $0, preview) } }
+    }
+
+    /** Today's adjustment once it is accepted and made for this plan day. */
+    public func acceptedAdjustment(plan: WorkoutPlan, planDay: Int, today: Date = Date()) -> PlanAdjustment? {
+        acceptedAdjustment(for: WorkoutSession(id: -1, planId: plan.id, date: today, planDay: planDay))
+    }
+
     /** The accepted adjustment for the session's day, if it was made for this plan day. */
     public func acceptedAdjustment(for session: WorkoutSession) -> PlanAdjustment? {
         guard let r = readiness(on: session.date), r.adjustmentStatus == AdjustmentStatus.accepted,
