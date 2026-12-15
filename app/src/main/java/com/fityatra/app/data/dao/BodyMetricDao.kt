@@ -18,6 +18,9 @@ interface BodyMetricDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(metrics: List<BodyMetric>)
 
+    @Update
+    suspend fun updateAll(metrics: List<BodyMetric>)
+
     @Delete
     suspend fun delete(metric: BodyMetric)
 }

@@ -74,5 +74,9 @@ object Progression {
     private val lowerBodyWords = listOf("squat", "deadlift", "leg press", "lunge", "hip thrust", "step-up", "calf", "glute")
     fun isLowerBody(exerciseName: String) = lowerBodyWords.any { exerciseName.lowercase().contains(it) }
 
-    fun fmt(v: Double): String = if (v == floor(v)) v.toInt().toString() else String.format("%.1f", v)
+    fun fmt(v: Double): String {
+        // Round first so converted weights such as 99.99999999 show as "100".
+        val r = Math.round(v * 10) / 10.0
+        return if (r == floor(r)) r.toLong().toString() else String.format("%.1f", r)
+    }
 }

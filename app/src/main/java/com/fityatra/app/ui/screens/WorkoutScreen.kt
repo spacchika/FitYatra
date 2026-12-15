@@ -198,7 +198,7 @@ private fun ExerciseLogCard(
 ) {
     val timed = item.exercise.name in ProgramGenerator.timedExercises
     val step = if (unit == "lb") 5.0 else 2.5
-    var weight by remember(item.exercise.id) { mutableDoubleStateOf(logged.lastOrNull()?.weight ?: item.suggestedWeight) }
+    var weight by remember(item.exercise.id, unit) { mutableDoubleStateOf(logged.lastOrNull()?.weight ?: item.suggestedWeight) }
     var reps by remember(item.exercise.id) { mutableIntStateOf(logged.lastOrNull()?.reps ?: item.targetReps) }
     var rpe by remember(item.exercise.id) { mutableIntStateOf(0) }
     val done = logged.size >= item.targetSets

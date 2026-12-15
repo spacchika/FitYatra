@@ -69,6 +69,9 @@ interface WorkoutSetDao {
     @Update
     suspend fun updateSet(set: WorkoutSet)
 
+    @Update
+    suspend fun updateSets(sets: List<WorkoutSet>)
+
     @Delete
     suspend fun deleteSet(set: WorkoutSet)
 }
