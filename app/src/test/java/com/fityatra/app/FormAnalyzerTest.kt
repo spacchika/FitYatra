@@ -164,6 +164,35 @@ class FormAnalyzerTest {
     }
 
     @Test
+    fun timingMetricsShowLive() {
+        val a = FormAnalyzer(FormExercise.ROW)
+        val live = runArm(a, 3, low = 70.0, lean = 45.0)
+        // Rep-to-rep time appears after the first rep and set time is on every frame.
+        assertTrue(live.all { f -> f.metrics.any { it.label == "Set time" } })
+        val r2r = live.last().metrics.first { it.label == "Rep-to-rep" }
+        assertEquals("2.1 s", r2r.value)
+        assertTrue(live.last().metrics.any { it.label == "Avg rep-to-rep" })
+        // Out of frame still shows the clock.
+        val out = a.onFrame(PoseFrame(99_000, emptyMap()))
+        assertTrue(out.metrics.any { it.label == "Set time" })
+    }
+
+    @Test
+    fun plankShowsHoldTimeLive() {
+        val a = FormAnalyzer(FormExercise.PLANK)
+        var last: LiveFeedback? = null
+        repeat(41) { i ->
+            last = a.onFrame(PoseFrame(i * 100L, mapOf(
+                Joint.LEFT_SHOULDER to P(100f, 300f), Joint.LEFT_HIP to P(300f, 300f), Joint.LEFT_ANKLE to P(500f, 300f),
+                Joint.RIGHT_SHOULDER to P(0f, 0f, 0.05f), Joint.RIGHT_HIP to P(0f, 0f, 0.05f), Joint.RIGHT_ANKLE to P(0f, 0f, 0.05f)
+            )))
+        }
+        val m = last!!.metrics
+        assertEquals("0:04", m.first { it.label == "Hold time" }.value)
+        assertTrue(m.first { it.label == "Good-form hold" }.value.startsWith("0:04"))
+    }
+
+    @Test
     fun cleanRowHasNoDeviations() {
         val a = FormAnalyzer(FormExercise.ROW)
         runArm(a, 3, low = 70.0, lean = 45.0)

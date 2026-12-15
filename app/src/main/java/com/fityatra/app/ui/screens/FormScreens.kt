@@ -325,6 +325,7 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
                 CamState.COUNTDOWN -> Text("Get ready… $countdown", color = Color.White, style = MaterialTheme.typography.headlineMedium)
                 CamState.RUNNING -> {
                     val fb = feedback
+                    if (fb == null) Text("Starting… step into frame", color = Color.White)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (movement.isHold) "${fb?.holdSeconds ?: 0} s" else "${fb?.reps ?: 0} reps", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(12.dp))
@@ -415,7 +416,7 @@ private val metricLabels = mapOf(
     "avg_bodyLine" to "Body line (° , 180 = straight)", "holdSeconds" to "Hold time (s)", "avg_torsoLean" to "Average torso lean (°)",
     "avg_shoulderHipShift" to "Sideways shift (× torso)", "avg_elbowDrift" to "Elbow drift (× torso)",
     "avgRangeOfMotion" to "Range of motion (°)", "bottom_forearmLean" to "Forearm angle at bottom (°)",
-    "avg_armRaise" to "Average arm raise (°)", "bottom_elbowAsymmetry" to "Left/right elbow difference (°)"
+    "avg_armRaise" to "Average arm raise (°)", "avgRepToRepSeconds" to "Average rep-to-rep time (s)", "goodHoldSeconds" to "Hold time in good form (s)", "bottom_elbowAsymmetry" to "Left/right elbow difference (°)"
 )
 
 @Composable

@@ -114,6 +114,14 @@ class FormAnalyzer(val exercise: FormExercise) {
     private var lastRepSeconds: Double? = null
     private val scored = mutableListOf<RepResult>()
 
+    // Timing shown live
+    private var movementStartTs = -1L
+    private var lastRepDoneTs = -1L
+    private val repIntervals = mutableListOf<Double>()
+    private var goodHoldMs = 0L
+    private var streakMs = 0L
+    private var bestStreakMs = 0L
+
     /** Reps scored since the last call. The camera pairs them with the snapshots it kept for each [KeyFrame]. */
     fun takeScoredReps(): List<RepResult> = scored.toList().also { scored.clear() }
 
@@ -127,20 +135,22 @@ class FormAnalyzer(val exercise: FormExercise) {
                 val anyVisible = features.keys.any { it.startsWith("chain_") }
                 return LiveFeedback(0, if (anyVisible) "Calibrating" else "Not in frame", null,
                     if (anyVisible) "Start your first rep so the joint that moves can be found" else "Step back so your body is visible",
-                    anyVisible, elapsedSeconds = elapsed)
+                    anyVisible, metrics = timingMetrics(frame.timestampMs), elapsedSeconds = elapsed)
             }
         }
         val main = features[MAIN]
         if (main == null) {
             lastVisibleTs = -1L
+            streakMs = 0
             return LiveFeedback(reps, "Not in frame", null, "Step back so your whole body is visible", false, (visibleMs / 1000).toInt(),
-                lastRepScore = lastRepScore, scoreSoFar = scoreSoFar(), elapsedSeconds = elapsed)
+                metrics = timingMetrics(frame.timestampMs), lastRepScore = lastRepScore, scoreSoFar = scoreSoFar(), elapsedSeconds = elapsed)
         }
-        if (lastVisibleTs >= 0) visibleMs += (frame.timestampMs - lastVisibleTs).coerceIn(0, 500)
+        val dt = if (lastVisibleTs >= 0) (frame.timestampMs - lastVisibleTs).coerceIn(0, 500) else 0L
+        visibleMs += dt
         lastVisibleTs = frame.timestampMs
         features.forEach { (k, v) -> if (!k.startsWith("chain_")) featureSums[k] = (featureSums[k]?.let { it.first + v to it.second + 1 } ?: (v to 1)) }
 
-        if (exercise.isHold) return onHoldFrame(features, elapsed)
+        if (exercise.isHold) return onHoldFrame(features, elapsed, dt, frame.timestampMs)
 
         val s = smoothed?.let { it * 0.5 + main * 0.5 } ?: main
         smoothed = s
@@ -153,11 +163,12 @@ class FormAnalyzer(val exercise: FormExercise) {
         when (phase) {
             Phase.UNKNOWN -> {
                 if (s > r.up) { phase = Phase.TOP; topAngle = s; topFeatures = features; key = KeyFrame.TOP; lastKeyTop = s }
-                else if (s < r.down) { phase = Phase.BOTTOM; repStartTs = frame.timestampMs }
+                else if (s < r.down) { phase = Phase.BOTTOM; repStartTs = frame.timestampMs; if (movementStartTs < 0) movementStartTs = frame.timestampMs }
             }
             Phase.TOP -> if (s < r.down) {
                 // The previous rep's lockout is known now; score it, then start the next rep.
                 if (pendingRep) scorePendingRep(frame.timestampMs)
+                if (movementStartTs < 0) movementStartTs = frame.timestampMs
                 phase = Phase.BOTTOM
                 resetRep(frame.timestampMs)
             }
@@ -167,6 +178,10 @@ class FormAnalyzer(val exercise: FormExercise) {
                 pendingRep = true
                 prevRepEndTs = repEndTs
                 repEndTs = frame.timestampMs
+                // Rep-to-rep time: from the previous rep's finish (or the first movement) to this one's.
+                val from = if (lastRepDoneTs >= 0) lastRepDoneTs else movementStartTs
+                if (from >= 0 && frame.timestampMs > from) repIntervals += (frame.timestampMs - from) / 1000.0
+                lastRepDoneTs = frame.timestampMs
                 topAngle = s; topFeatures = features
                 key = KeyFrame.TOP; lastKeyTop = s
             }
@@ -267,9 +282,12 @@ class FormAnalyzer(val exercise: FormExercise) {
         return (100 - penalty).roundToInt().coerceIn(0, 100)
     }
 
-    private fun onHoldFrame(f: Map<String, Double>, elapsed: Int): LiveFeedback {
+    private fun onHoldFrame(f: Map<String, Double>, elapsed: Int, dt: Long, ts: Long): LiveFeedback {
         var cue: String? = null
         val metrics = mutableListOf<LiveMetric>()
+        val goodNow = exercise != FormExercise.PLANK || (f[MAIN] ?: 0.0) >= 163
+        if (goodNow) { goodHoldMs += dt; streakMs += dt; bestStreakMs = maxOf(bestStreakMs, streakMs) } else streakMs = 0
+        metrics += timingMetrics(ts)
         val side = sideOf(f)
         if (exercise == FormExercise.PLANK) {
             val line = f[MAIN]!!
@@ -305,6 +323,8 @@ class FormAnalyzer(val exercise: FormExercise) {
         if (repDurations.isNotEmpty()) metrics["avgRepSeconds"] = round1(repDurations.average())
         if (repRoms.isNotEmpty()) metrics["avgRangeOfMotion"] = round1(repRoms.average())
         if (exercise.isHold) metrics["holdSeconds"] = (visibleMs / 1000.0)
+        if (exercise == FormExercise.PLANK) metrics["goodHoldSeconds"] = goodHoldMs / 1000.0
+        if (repIntervals.isNotEmpty()) metrics["avgRepToRepSeconds"] = round1(repIntervals.average())
         metrics.keys.removeAll { it.startsWith("avg_chain_") }
 
         val postureIssues = postureIssues(metrics)
@@ -523,9 +543,37 @@ class FormAnalyzer(val exercise: FormExercise) {
             FormExercise.BICEP_CURL -> out += swingMetric(side, 9.0, 12.0)
             else -> {}
         }
-        lastRepSeconds?.let { out += LiveMetric("Last rep", String.format("%.1f s", it), if (tempoCheck && it < 1.0) MetricStatus.BAD else MetricStatus.INFO) }
+        return timingMetrics(lastTs) + out
+    }
+
+    /** Live clock metrics, shown on every frame (also when the body is out of frame). */
+    private fun timingMetrics(ts: Long): List<LiveMetric> {
+        val out = mutableListOf<LiveMetric>()
+        val setMs = if (firstTs >= 0) ts - firstTs else 0L
+        out += LiveMetric("Set time", clock(setMs))
+        if (exercise.isHold) {
+            out += LiveMetric("Hold time", clock(visibleMs), MetricStatus.INFO)
+            if (exercise == FormExercise.PLANK) {
+                val pct = if (visibleMs > 0) 100 * goodHoldMs / visibleMs else 100
+                out += LiveMetric("Good-form hold", "${clock(goodHoldMs)} ($pct%)", if (pct >= 80) MetricStatus.GOOD else if (pct >= 60) MetricStatus.WARN else MetricStatus.BAD)
+                out += LiveMetric("Current streak", clock(streakMs), MetricStatus.INFO)
+                out += LiveMetric("Best streak", clock(bestStreakMs), MetricStatus.INFO)
+            } else {
+                out += LiveMetric("Time left", clock((10_000 - setMs).coerceAtLeast(0)))
+            }
+            return out
+        }
+        val since = if (lastRepDoneTs >= 0) lastRepDoneTs else movementStartTs
+        out += LiveMetric(if (reps == 0) "First rep" else "This rep", if (since >= 0) String.format("%.1f s", (ts - since) / 1000.0) else "–",
+            if (since >= 0 && reps > 0 && ts - since > 8000) MetricStatus.WARN else MetricStatus.INFO)
+        repIntervals.lastOrNull()?.let {
+            out += LiveMetric("Rep-to-rep", String.format("%.1f s", it), if (tempoCheck && it < 1.0) MetricStatus.BAD else MetricStatus.INFO)
+        }
+        if (repIntervals.size >= 2) out += LiveMetric("Avg rep-to-rep", String.format("%.1f s", repIntervals.average()))
         return out
     }
+
+    private fun clock(ms: Long): String { val sec = (ms / 1000).toInt(); return "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}" }
 
     private fun swingMetric(side: Side, warn: Double, bad: Double): LiveMetric {
         val swing = (repMax["torsoLean"] ?: 0.0) - (repMin["torsoLean"] ?: 0.0)
