@@ -192,6 +192,17 @@ class AppRepository(private val db: FitYatraDatabase) {
         return PlanAdjustment.fromJson(r.adjustmentJson)?.takeIf { it.planId == session.planId && it.planDay == session.planDay }
     }
 
+    /**
+     * What the workout screen would show for [planDay] if it were started now (progression, deload and
+     * today's accepted readiness adjustment included), without creating a session. If a workout for
+     * that day is already in progress, its items are returned instead.
+     */
+    suspend fun previewWorkout(plan: WorkoutPlan, planDay: Int): List<WorkoutItem> {
+        val session = inProgressSession()?.takeIf { it.planId == plan.id && it.planDay == planDay }
+            ?: WorkoutSession(id = -1, planId = plan.id, date = Date(), planDay = planDay, isDeload = isDeloadNow(plan, getSettings()))
+        return workoutItems(session, emptyList())
+    }
+
     /** Targets for a plan day as the workout screen would show them today, before any readiness change. */
     suspend fun todayExercises(plan: WorkoutPlan, planDay: Int): List<TodayExercise> {
         val preview = WorkoutSession(id = -1, planId = plan.id, date = Date(), planDay = planDay, isDeload = isDeloadNow(plan, getSettings()))
