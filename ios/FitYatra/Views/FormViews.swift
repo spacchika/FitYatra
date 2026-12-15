@@ -266,7 +266,7 @@ struct PoseOverlay: View {
     var frame: PoseFrame?
     var bufferSize: CGSize
 
-    private static let bones: [(Joint, Joint)] = [
+    private static let bones: [(FitYatraCore.Joint, FitYatraCore.Joint)] = [
         (.leftShoulder, .rightShoulder), (.leftHip, .rightHip),
         (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist), (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
         (.leftShoulder, .leftHip), (.rightShoulder, .rightHip),

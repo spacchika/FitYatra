@@ -25,7 +25,7 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private var recordingURL: URL?
     private var wantsRecording = false
 
-    private static let jointMap: [(VNHumanBodyPoseObservation.JointName, Joint)] = [
+    private static let jointMap: [(VNHumanBodyPoseObservation.JointName, FitYatraCore.Joint)] = [
         (.nose, .nose), (.leftEar, .leftEar), (.rightEar, .rightEar),
         (.leftShoulder, .leftShoulder), (.rightShoulder, .rightShoulder),
         (.leftElbow, .leftElbow), (.rightElbow, .rightElbow),
@@ -110,7 +110,7 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
         try? handler.perform([request])
-        var points: [Joint: P] = [:]
+        var points: [FitYatraCore.Joint: P] = [:]
         if let obs = request.results?.first, let all = try? obs.recognizedPoints(.all) {
             for (name, joint) in Self.jointMap {
                 guard let rp = all[name], rp.confidence > 0 else { continue }
