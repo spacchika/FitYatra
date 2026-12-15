@@ -19,7 +19,7 @@ private val DarkColors = darkColorScheme(
 
 @Composable
 fun FitYatraTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
     MaterialTheme(

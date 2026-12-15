@@ -86,6 +86,17 @@ object PrefilledData {
         Exercise(52, "Cycling", 8, "Stationary or outdoor cycling", true),
         Exercise(53, "Rowing", 8, "Rowing machine", true),
         Exercise(54, "Jump Rope", 8, "Jump rope cardio", true),
-        Exercise(55, "Burpees", 8, "Full-body burpees", true)
+        Exercise(55, "Burpees", 8, "Full-body burpees", true),
+        // Added in v2 for generated programs
+        Exercise(56, "High Knees", 8, "Run in place driving knees to hip height", true),
+        Exercise(57, "Jumping Jacks", 8, "Classic jumping jacks", true),
+        Exercise(58, "Jump Squats", 6, "Bodyweight squat with a jump", true),
+        Exercise(59, "Goblet Squat", 6, "Squat holding a dumbbell at the chest", true),
+        Exercise(60, "Glute Bridge", 6, "Hip bridge from the floor", true),
+        Exercise(61, "Inverted Row", 2, "Bodyweight row under a bar or table", true),
+        Exercise(62, "Pike Push-up", 3, "Push-up with hips high to target shoulders", true),
+        Exercise(63, "Step-ups", 6, "Step onto a box or bench", true),
+        Exercise(64, "Face Pull", 3, "Cable or band face pull", true),
+        Exercise(65, "Side Plank", 7, "Side plank hold", true)
     )
 }

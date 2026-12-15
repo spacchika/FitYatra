@@ -1,69 +1,182 @@
 package com.fityatra.app.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
+import com.fityatra.app.AppContainer
+import com.fityatra.app.data.entities.*
+import com.fityatra.app.data.toLocalDate
+import com.fityatra.app.domain.*
+import com.fityatra.app.ui.AppTopBar
+import com.fityatra.app.ui.Routes
+import com.fityatra.app.ui.appViewModel
+import com.fityatra.app.ui.components.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+data class TodayInfo(
+    val plan: WorkoutPlan,
+    val nextDay: Int,
+    val dayName: String,
+    val plannedToday: Boolean,
+    val deload: Boolean,
+    val exerciseNames: List<String>,
+    val inProgressId: Long?
+)
+
+class HomeViewModel(private val c: AppContainer) : ViewModel() {
+    private val repo = c.repository
+    val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+    val recovery = repo.recoveryLogs.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val insights = repo.insights.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val sessions = repo.completedSessions.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    var today by mutableStateOf<TodayInfo?>(null)
+        private set
+    var loaded by mutableStateOf(false)
+        private set
+
+    init {
+        viewModelScope.launch {
+            combine(repo.activePlan, repo.completedSessions) { plan, _ -> plan }.collect { refresh(it) }
+        }
+    }
+
+    private suspend fun refresh(plan: WorkoutPlan?) {
+        loaded = true
+        if (plan == null) { today = null; return }
+        val next = repo.nextPlanDay(plan)
+        val planned = Schedule.plannedDay(LocalDate.now(), plan.daysPerWeek) != null
+        val names = repo.coachData().planExercises.filter { it.first.dayOfWeek == next && it.first.exerciseType == "main" }.map { it.second }
+        today = TodayInfo(
+            plan, next, planDayName(plan, next), planned,
+            repo.isDeloadNow(plan, repo.getSettings()), names, repo.inProgressSession()?.id
+        )
+    }
+
+    fun startWorkout(day: Int, open: (Long) -> Unit) = viewModelScope.launch {
+        val plan = today?.plan ?: return@launch
+        open(repo.startWorkout(plan, day))
+    }
+
+    fun saveCheckIn(log: RecoveryLog) = viewModelScope.launch { repo.saveRecovery(log) }
+}
 
 @Composable
-fun HomeScreen(navController: NavHostController) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("Welcome to FitYatra!", style = MaterialTheme.typography.headlineMedium)
-        Text("Your Fitness Journey Starts Here", style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(32.dp))
-        
-        Button(
-            onClick = { navController.navigate("workout_session") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Start Workout")
+fun HomeScreen(nav: NavHostController) {
+    val vm = appViewModel { HomeViewModel(it) }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val recovery by vm.recovery.collectAsStateWithLifecycle()
+    val insights by vm.insights.collectAsStateWithLifecycle()
+    val sessions by vm.sessions.collectAsStateWithLifecycle()
+    var showCheckIn by remember { mutableStateOf(false) }
+    var showDayPicker by remember { mutableStateOf(false) }
+    val today = vm.today
+    val todayLog = recovery.firstOrNull()?.takeIf { it.date.toLocalDate() == LocalDate.now() }
+    val workoutsLast3 = sessions.count { !it.date.toLocalDate().isBefore(LocalDate.now().minusDays(2)) }
+
+    Column {
+        AppTopBar(if (settings.displayName.isNotBlank()) "Hi, ${settings.displayName}" else "Today", actions = {
+            IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
+        })
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                if (today == null) {
+                    SectionCard("No active plan") {
+                        Text(if (vm.loaded) "Create a plan to get daily workouts." else "Loading…")
+                        Button(onClick = { nav.navigate("plans") }) { Text("Go to plans") }
+                    }
+                } else {
+                    SectionCard(if (today.inProgressId != null) "Workout in progress" else "Next workout") {
+                        Text("${today.plan.name}", style = MaterialTheme.typography.bodySmall)
+                        Text("Day ${today.nextDay} · ${today.dayName}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pill(if (today.plannedToday) "Scheduled today" else "Rest day on your schedule")
+                            if (today.deload) Pill("Deload week", MaterialTheme.colorScheme.tertiaryContainer)
+                        }
+                        if (today.exerciseNames.isNotEmpty()) Text(today.exerciseNames.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.startWorkout(today.nextDay) { nav.navigate(Routes.workout(it)) } }) {
+                                Text(if (today.inProgressId != null) "Resume" else "Start workout")
+                            }
+                            if (today.inProgressId == null) OutlinedButton(onClick = { showDayPicker = true }) { Text("Other day") }
+                        }
+                    }
+                }
+            }
+            item {
+                SectionCard("Readiness", action = { TextButton(onClick = { showCheckIn = true }) { Text(if (todayLog == null) "Check in" else "Update") } }) {
+                    if (todayLog == null) Text("How did you sleep and how do you feel? A 20-second check-in tunes today's advice.")
+                    else {
+                        val r = Readiness.score(todayLog, workoutsLast3)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ScoreBadge(r.score)
+                            Column {
+                                Text(r.label, fontWeight = FontWeight.Bold)
+                                Text(r.advice, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        TextButton(onClick = { nav.navigate("coach") }) { Text("Get recovery advice") }
+                    }
+                }
+            }
+            item {
+                val thisWeek = sessions.count { val d = it.date.toLocalDate(); d.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR) == LocalDate.now().get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR) && d.year == LocalDate.now().year }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatTile("This week", "$thisWeek/${today?.plan?.daysPerWeek ?: settings.trainingDaysPerWeek}", Modifier.weight(1f))
+                    StatTile("Workouts", "${sessions.size}", Modifier.weight(1f))
+                    StatTile("Last", sessions.firstOrNull()?.let { "${java.time.temporal.ChronoUnit.DAYS.between(it.date.toLocalDate(), LocalDate.now())}d ago" } ?: "–", Modifier.weight(1f))
+                }
+            }
+            item {
+                SectionCard("Quick actions") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { nav.navigate("form") }, modifier = Modifier.weight(1f)) { Text("Check form") }
+                        OutlinedButton(onClick = { nav.navigate("coach") }, modifier = Modifier.weight(1f)) { Text("Ask coach") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { nav.navigate("calendar") }, modifier = Modifier.weight(1f)) { Text("Calendar") }
+                        OutlinedButton(onClick = { nav.navigate("library") }, modifier = Modifier.weight(1f)) { Text("Exercises") }
+                    }
+                }
+            }
+            insights.firstOrNull()?.let { latest ->
+                item {
+                    SectionCard("Latest from your coach", action = { TextButton(onClick = { nav.navigate("coach") }) { Text("More") } }) {
+                        Text(latest.title, fontWeight = FontWeight.Medium)
+                        Text(latest.content.lines().filter { it.isNotBlank() }.take(4).joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        
-        Button(
-            onClick = { navController.navigate("workout_plans") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Workout Plans")
-        }
-        Spacer(Modifier.height(12.dp))
-        
-        Button(
-            onClick = { navController.navigate("exercises") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Exercise Library")
-        }
-        Spacer(Modifier.height(12.dp))
-        
-        Button(
-            onClick = { navController.navigate("calendar") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Calendar")
-        }
-        Spacer(Modifier.height(12.dp))
-        
-        Button(
-            onClick = { navController.navigate("progress") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Progress & Stats")
-        }
-        Spacer(Modifier.height(12.dp))
-        
-        OutlinedButton(
-            onClick = { navController.navigate("settings") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Settings")
-        }
+    }
+
+    if (showCheckIn) RecoveryCheckInDialog(onDismiss = { showCheckIn = false }) { vm.saveCheckIn(it); showCheckIn = false }
+    if (showDayPicker && today != null) {
+        AlertDialog(
+            onDismissRequest = { showDayPicker = false },
+            title = { Text("Choose a day") },
+            text = {
+                Column {
+                    (1..today.plan.daysPerWeek).forEach { d ->
+                        TextButton(onClick = { showDayPicker = false; vm.startWorkout(d) { nav.navigate(Routes.workout(it)) } }) {
+                            Text("Day $d · ${planDayName(today.plan, d)}")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDayPicker = false }) { Text("Cancel") } }
+        )
     }
 }
