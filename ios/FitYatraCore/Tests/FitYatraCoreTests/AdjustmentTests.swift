@@ -2,109 +2,128 @@ import XCTest
 @testable import FitYatraCore
 
 final class AdjustmentTests: XCTestCase {
-    let now = date(2026, 12, 15, 8, 0)
+    let planned = [
+        TodayExercise(planExerciseId: 11, exerciseId: 35, name: "Squat", sets: 4, reps: 8, weight: 100),
+        TodayExercise(planExerciseId: 12, exerciseId: 20, name: "Bench Press", sets: 3, reps: 10, weight: 70),
+        TodayExercise(planExerciseId: 13, exerciseId: 50, name: "Plank", sets: 3, reps: 45, weight: 0)
+    ]
 
-    func makeData() -> (AppData, WorkoutPlan) {
+    func testParsesAiReplyAndNeverRaisesTargets() {
+        let reply = """
+        Here you go:
+        {"mode":"REDUCE","summary":"Lighter today.","exercises":[
+          {"id":35,"sets":3,"reps":8,"weight":87.3,"note":"Back off 10%"},
+          {"id":20,"sets":5,"reps":12,"weight":80,"note":"greedy"},
+          {"id":999,"sets":1,"reps":1,"weight":1}
+        ],"recovery":["10 min walk"]}
+        Hope that helps.
+        """
+        let a = PlanAdjuster.parseAi(reply, planId: 1, planDay: 2, planned: planned, unit: "kg")!
+        XCTAssertEqual(a.mode, .REDUCE)
+        let squat = a.exercises.first { $0.exerciseId == 35 }!
+        XCTAssertEqual(squat.sets, 3)
+        XCTAssertEqual(squat.weight, 87.5, accuracy: 0.001)
+        let bench = a.exercises.first { $0.exerciseId == 20 }!
+        XCTAssertEqual(bench.sets, 3); XCTAssertEqual(bench.reps, 10); XCTAssertEqual(bench.weight, 70)
+        XCTAssertFalse(bench.changed)
+        XCTAssertFalse(a.exercises.first { $0.exerciseId == 50 }!.changed)
+        XCTAssertEqual(a.exercises.count, 3)
+        XCTAssertEqual(a.recoveryActivities, ["10 min walk"])
+    }
+    func testRecoveryModeSkipsExercises() {
+        let reply = #"{"mode":"RECOVERY","summary":"Rest.","exercises":[{"id":35,"sets":0},{"id":20,"sets":0},{"id":50,"sets":0}],"recovery":["Walk 30 min"]}"#
+        let a = PlanAdjuster.parseAi(reply, planId: 1, planDay: 2, planned: planned, unit: "kg")!
+        XCTAssertEqual(a.mode, .RECOVERY)
+        XCTAssertTrue(a.exercises.allSatisfy(\.skipped))
+    }
+    func testUnreadableReplyReturnsNil() {
+        XCTAssertNil(PlanAdjuster.parseAi("Sorry, I can't help with that.", planId: 1, planDay: 1, planned: planned, unit: "kg"))
+        XCTAssertNil(PlanAdjuster.parseAi("{not json}", planId: 1, planDay: 1, planned: planned, unit: "kg"))
+    }
+    func testOfflineRulesFollowTheLevel() {
+        XCTAssertFalse(PlanAdjuster.rules(level: .NONE, score: 9, planId: 1, planDay: 1, planned: planned, unit: "kg").exercises.contains(where: \.changed))
+        let light = PlanAdjuster.rules(level: .LIGHT, score: 7, planId: 1, planDay: 1, planned: planned, unit: "kg")
+        XCTAssertEqual(light.exercises[0].sets, 3); XCTAssertEqual(light.exercises[0].weight, 100)
+        let reduce = PlanAdjuster.rules(level: .REDUCE, score: 5, planId: 1, planDay: 1, planned: planned, unit: "kg")
+        XCTAssertEqual(reduce.exercises[0].weight, 90)
+        XCTAssertTrue(reduce.exercises.allSatisfy { (1...$0.originalSets).contains($0.sets) })
+        let rec = PlanAdjuster.rules(level: .RECOVERY, score: 2, planId: 1, planDay: 1, planned: planned, unit: "kg")
+        XCTAssertTrue(rec.exercises.allSatisfy(\.skipped))
+        XCTAssertFalse(rec.recoveryActivities.isEmpty)
+    }
+    func testAdjustmentJsonRoundTripsAndMatchesAndroidKeys() {
+        let a = PlanAdjuster.rules(level: .REDUCE, score: 5, planId: 7, planDay: 3, planned: planned, unit: "kg")
+        XCTAssertEqual(PlanAdjustment.fromJson(a.toJson()), a)
+        let obj = try! JSONSerialization.jsonObject(with: Data(a.toJson().utf8)) as! [String: Any]
+        XCTAssertNotNil(obj["recovery"])
+        XCTAssertEqual(Set((obj["exercises"] as! [[String: Any]])[0].keys),
+                       ["planExerciseId", "exerciseId", "name", "originalSets", "originalReps", "originalWeight", "sets", "reps", "weight", "note"])
+    }
+
+    // End to end on the stored data: score, suggest, accept, and check the plan itself never changes.
+    func testMorningFlowChangesTodayOnly() async {
         var d = AppData()
         d.ensureSeedData()
-        let id = d.createPlan(ProgramGenerator.generate(TraineeProfile(goal: .buildMuscle, experience: .intermediate, daysPerWeek: 3)),
-                              goal: .buildMuscle, activate: true, startDate: date(2026, 12, 14))
-        return (d, d.plan(id)!)
-    }
-
-    func testParsesAiJsonInsideFences() throws {
-        let (d, plan) = makeData()
-        let items = d.plannedItems(plan: plan, planDay: 1, today: now)
-        let main = items.first { $0.planExercise?.exerciseType == "main" }!
-        let text = """
-        ```json
-        {"summary":"Trim volume today.","recovery_day":false,"exercises":[
-          {"name":"\(main.exercise.name)","action":"modify","sets":2,"reps":8,"weight":50,"note":"lighter"},
-          {"name":"Jumping Jacks","action":"remove"},
-          {"name":"Dead Bug","action":"add","sets":2,"reps":10},
-          {"name":"Made Up Lift","action":"add"}]}
-        ```
-        """
-        let a = try AdjustmentPlanner.parse(text, items: items, library: d.exercises, readiness: 5, planId: plan.id, planDay: 1, date: now, source: "claude-opus-5-5")
-        XCTAssertEqual(a.summary, "Trim volume today.")
-        XCTAssertEqual(a.exercises.count, 3) // unknown exercise dropped
-        let applied = a.apply(to: items)
-        let changed = applied.first { $0.exercise.id == main.exercise.id }!
-        XCTAssertEqual(changed.targetSets, 2)
-        XCTAssertEqual(changed.suggestedWeight, 50)
-        XCTAssertEqual(changed.adjustmentNote, "lighter")
-        XCTAssertFalse(applied.contains { $0.exercise.name == "Jumping Jacks" })
-    }
-
-    func testRejectsNonJson() {
-        let (d, plan) = makeData()
-        XCTAssertThrowsError(try AdjustmentPlanner.parse("Sorry, I can't.", items: [], library: d.exercises, readiness: 5, planId: plan.id, planDay: 1, date: now, source: "x"))
-    }
-
-    func testAcceptedAdjustmentChangesTodayButNotPlan() {
-        var (d, plan) = makeData()
+        d.createPlan(ProgramGenerator.generate(TraineeProfile(goal: .buildMuscle, experience: .intermediate, daysPerWeek: 3)), goal: .buildMuscle, activate: true)
+        let plan = d.activePlan!
         let before = d.planRows(plan.id)
-        let items = d.plannedItems(plan: plan, planDay: 1, today: now)
-        var adj = AdjustmentPlanner.offline(readiness: 2, items: items, library: d.exercises, unit: "kg", planId: plan.id, planDay: 1, date: now)
-        XCTAssertTrue(adj.recoveryDay)
-        adj.id = d.saveAdjustment(adj)
+        let now = date(2026, 12, 15, 7, 30)
+        let bad = HealthMetrics(sleepMinutes: 360, restingHeartRate: 58, restingHeartRateBaseline: 55, hrv: 50, hrvBaseline: 60)
+        XCTAssertEqual(ReadinessScore.calculate(bad)?.level, .REDUCE)
 
-        // Suggested only: workout unchanged.
-        let sessionId = d.startWorkout(plan, planDay: 1, now: now)
+        var row = d.storeReadiness(metrics: bad, now: now)!
+        XCTAssertEqual(row.adjustmentStatus, AdjustmentStatus.pending)
+        row = await AppData.suggestIfPending(d, row: row, apiKey: nil, today: now)
+        d.saveReadiness(row)
+        XCTAssertEqual(row.adjustmentStatus, AdjustmentStatus.suggested)
+        XCTAssertEqual(row.adjustmentSource, "rules")
+        XCTAssertEqual(row.adjustmentError, "No AI key set")
+
+        let sessionId = d.startWorkout(plan, planDay: d.nextPlanDay(plan), now: now)
         let session = d.session(sessionId)!
-        XCTAssertEqual(d.workoutItems(session, extraExerciseIds: []).map(\.exercise.id), items.map(\.exercise.id))
+        let plannedSets = d.workoutItems(session, extraExerciseIds: []).map(\.targetSets)
 
-        d.setAdjustmentStatus(adj.id, .accepted)
+        d.setAdjustmentStatus(AdjustmentStatus.accepted, on: now)
         let adjusted = d.workoutItems(session, extraExerciseIds: [])
-        XCTAssertFalse(adjusted.contains { $0.planExercise?.exerciseType == "main" })
-        XCTAssertTrue(adjusted.contains { $0.exercise.name == "Cycling" })
-        XCTAssertEqual(d.planRows(plan.id), before, "original plan must not change")
+        XCTAssertNotEqual(adjusted.map(\.targetSets), plannedSets)
+        XCTAssertTrue(adjusted.contains { $0.adjustmentNote != nil })
+        XCTAssertEqual(d.planRows(plan.id), before, "the saved plan must not change")
 
-        // Tomorrow the plan is back to normal.
-        let tomorrow = WorkoutSession(id: 999, planId: plan.id, date: Schedule.addDays(now, 1), planDay: 1)
-        XCTAssertEqual(d.workoutItems(tomorrow, extraExerciseIds: []).map(\.exercise.id), items.map(\.exercise.id))
+        // Recalculating keeps an accepted adjustment; tomorrow's workout is back to the plan.
+        let again = d.storeReadiness(metrics: bad, force: true, now: now.addingTimeInterval(600))!
+        XCTAssertEqual(again.adjustmentStatus, AdjustmentStatus.accepted)
+        XCTAssertFalse(again.adjustmentJson.isEmpty)
+        let tomorrow = WorkoutSession(id: 999, planId: plan.id, date: Schedule.addDays(now, 1), planDay: session.planDay)
+        XCTAssertEqual(d.workoutItems(tomorrow, extraExerciseIds: []).map(\.targetSets), plannedSets)
+        XCTAssertEqual(d.dailyReadiness.count, 1)
     }
 
-    func testOfflineModerateTrimsVolume() {
-        let (d, plan) = makeData()
-        let items = d.plannedItems(plan: plan, planDay: 1, today: now)
-        let adj = AdjustmentPlanner.offline(readiness: 4, items: items, library: d.exercises, unit: "kg", planId: plan.id, planDay: 1, date: now)
-        let applied = adj.apply(to: items)
-        let mainBefore = items.filter { $0.planExercise?.exerciseType == "main" }.map(\.targetSets).reduce(0, +)
-        let mainAfter = applied.filter { $0.planExercise?.exerciseType == "main" }.map(\.targetSets).reduce(0, +)
-        XCTAssertLessThan(mainAfter, mainBefore)
+    func testNoDataLeavesPlanAlone() {
+        var d = AppData()
+        let row = d.storeReadiness(metrics: HealthMetrics(stepsYesterday: 5000), now: date(2026, 12, 15, 11, 30))!
+        XCTAssertNil(row.score)
+        XCTAssertEqual(row.advice, ReadinessScore.noDataMessage)
+        XCTAssertEqual(row.adjustmentStatus, AdjustmentStatus.none)
+        XCTAssertNil(d.storeReadiness(metrics: HealthMetrics(), now: date(2026, 12, 15, 12, 30)), "nothing new to store")
     }
 
-    func testOfflineReadyKeepsPlan() {
-        let (d, plan) = makeData()
-        let items = d.plannedItems(plan: plan, planDay: 1, today: now)
-        let adj = AdjustmentPlanner.offline(readiness: 9, items: items, library: d.exercises, unit: "kg", planId: plan.id, planDay: 1, date: now)
-        XCTAssertEqual(adj.apply(to: items), items)
-    }
-
-    func testSuggestUsesAiAndFallsBack() async {
-        var (d, _) = makeData()
-        let r = d.computeReadiness(metrics: HealthMetrics(sleepMinutes: 300, hrvMs: 40, hrvBaselineMs: 60), now: now)
+    func testAiSuggestionIsUsedWhenAvailable() async {
+        var d = AppData()
+        d.ensureSeedData()
+        d.createPlan(ProgramGenerator.generate(TraineeProfile(goal: .strength, experience: .advanced, daysPerWeek: 3)), goal: .strength, activate: true)
+        let now = date(2026, 12, 15, 8, 0)
+        let row = d.storeReadiness(metrics: HealthMetrics(sleepMinutes: 330, hrv: 45, hrvBaseline: 60), now: now)!
         struct Fake: AiProvider {
             let id = "anthropic", displayName = "Fake", apiKeyHelp = ""
             let suggestedModels: [AiModelOption] = []
-            let reply: String
             func complete(_ request: AiRequest, apiKey: String) async throws -> AiResponse {
-                XCTAssertTrue(request.prompt.contains("TODAY'S READINESS"))
-                return AiResponse(text: reply, model: "claude-opus-5-5", refused: false, truncated: false)
+                XCTAssertTrue(request.prompt.contains("READINESS TODAY (calculated on the phone from Apple Health)"))
+                XCTAssertTrue(request.prompt.contains("\"mode\""))
+                return AiResponse(text: #"{"mode":"REDUCE","summary":"Easy day","exercises":[],"recovery":[]}"#, model: "claude-opus-5-5", refused: false, truncated: false)
             }
         }
-        let ok = await AdjustmentPlanner.suggest(data: d, readiness: r, apiKey: "k", provider: Fake(reply: #"{"summary":"Easy day","exercises":[]}"#), today: now)
-        XCTAssertEqual(ok?.adjustment.source, "claude-opus-5-5")
-        XCTAssertNil(ok?.note)
-        let bad = await AdjustmentPlanner.suggest(data: d, readiness: r, apiKey: "k", provider: Fake(reply: "no json"), today: now)
-        XCTAssertEqual(bad?.adjustment.source, "rules")
-        XCTAssertNotNil(bad?.note)
-        let offline = await AdjustmentPlanner.suggest(data: d, readiness: r, apiKey: nil, today: now)
-        XCTAssertEqual(offline?.adjustment.source, "rules")
-        // No adjustment when readiness is unavailable.
-        let none = d.computeReadiness(metrics: HealthMetrics(), now: now)
-        let nothing = await AdjustmentPlanner.suggest(data: d, readiness: none, apiKey: "k", today: now)
-        XCTAssertNil(nothing)
+        let updated = await AppData.suggestIfPending(d, row: row, apiKey: "k", provider: Fake(), today: now)
+        XCTAssertEqual(updated.adjustmentSource, "claude-opus-5-5")
+        XCTAssertEqual(updated.adjustment?.summary, "Easy day")
     }
 }

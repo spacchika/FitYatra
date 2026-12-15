@@ -31,13 +31,12 @@ public struct AppData: Codable, Sendable {
     public var recoveryLogs: [RecoveryLog] = []
     public var insights: [CoachInsight] = []
     public var bodyMetrics: [BodyMetric] = []
-    public var readiness: [ReadinessRecord] = []
-    public var dayAdjustments: [DayAdjustment] = []
+    public var dailyReadiness: [DailyReadiness] = []
 
     enum CodingKeys: String, CodingKey {
         case app, version, exportedAt
         case categories, exercises, plans, planExercises, sessions, sets, settings, formAnalyses, recoveryLogs, insights, bodyMetrics
-        case readiness, dayAdjustments
+        case dailyReadiness
     }
 
     public init() {}
@@ -58,8 +57,7 @@ public struct AppData: Codable, Sendable {
         recoveryLogs = try c.v(.recoveryLogs, [])
         insights = try c.v(.insights, [])
         bodyMetrics = try c.v(.bodyMetrics, [])
-        readiness = try c.v(.readiness, [])
-        dayAdjustments = try c.v(.dayAdjustments, [])
+        dailyReadiness = try c.v(.dailyReadiness, [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -78,8 +76,7 @@ public struct AppData: Codable, Sendable {
         try c.encode(recoveryLogs, forKey: .recoveryLogs)
         try c.encode(insights, forKey: .insights)
         try c.encode(bodyMetrics, forKey: .bodyMetrics)
-        try c.encode(readiness, forKey: .readiness)
-        try c.encode(dayAdjustments, forKey: .dayAdjustments)
+        try c.encode(dailyReadiness, forKey: .dailyReadiness)
     }
 
     public static func decode(_ data: Data) throws -> AppData {
@@ -191,7 +188,6 @@ public struct AppData: Codable, Sendable {
         let sessionIds = Set(sessions.filter { $0.planId == plan.id }.map(\.id))
         sessions.removeAll { sessionIds.contains($0.id) }
         sets.removeAll { sessionIds.contains($0.sessionId) }
-        dayAdjustments.removeAll { $0.planId == plan.id }
     }
 
     public mutating func addExerciseToPlan(planId: Int64, day: Int, exerciseId: Int64, sets: Int, reps: Int, weight: Double, rest: Int) {
@@ -267,17 +263,16 @@ public struct AppData: Codable, Sendable {
     }
 
     public func workoutItems(_ session: WorkoutSession, extraExerciseIds: [Int64]) -> [WorkoutItem] {
-        let adjustment = acceptedAdjustment(planId: session.planId, planDay: session.planDay, on: session.date)
         var items: [WorkoutItem] = planRows(session.planId, day: session.planDay).compactMap { pe in
             guard let ex = exercise(pe.exerciseId) else { return nil }
             return buildItem(pe, ex, session)
         }
-        if let adjustment { items = itemsWithAdditions(adjustment.apply(to: items), session: session) }
         let logged = sets(forSession: session.id).map(\.exerciseId)
         var seen = Set(items.map(\.exercise.id))
         for id in extraExerciseIds + logged where !seen.contains(id) {
             if let ex = exercise(id) { items.append(buildItem(nil, ex, session)); seen.insert(id) }
         }
+        if let adj = acceptedAdjustment(for: session) { items = applyAdjustment(adj, to: items, session: session) }
         return items
     }
 
@@ -388,7 +383,7 @@ public struct AppData: Codable, Sendable {
             recovery: Array(recoveryNewestFirst.prefix(14)),
             formAnalyses: Array(formAnalysesNewestFirst.prefix(20)),
             bodyMetrics: bodyMetricsOldestFirst,
-            readiness: readiness(on: today),
+            readiness: Array(readinessNewestFirst.prefix(7)),
             today: today)
     }
 }

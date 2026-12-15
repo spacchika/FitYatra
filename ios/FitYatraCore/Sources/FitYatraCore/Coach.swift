@@ -13,10 +13,12 @@ public struct CoachData: Sendable {
     public var formAnalyses: [FormAnalysisRecord]
     /** Oldest first. */
     public var bodyMetrics: [BodyMetric]
-    public var readiness: ReadinessRecord?
+    /** Apple Health readiness, newest first. */
+    public var readiness: [DailyReadiness]
     public var today: Date
 
     public var unit: String { settings.unitSystem }
+    public var todayReadiness: DailyReadiness? { readiness.first { $0.epochDay == Schedule.epochDay(today) } }
     public var summary: TrainingSummary { TrainingStats.summarize(sessions: sessions, sets: recentSets, today: today) }
     public var workoutsLast3Days: Int {
         sessions.filter { $0.isCompleted && Schedule.daysBetween($0.date, today) <= 2 }.count
@@ -93,13 +95,17 @@ public enum CoachContext {
             }
         }
 
-        if let r = d.readiness {
+        if !d.readiness.isEmpty {
             line()
-            if let score = r.score {
-                line("READINESS TODAY (from Apple Health, 1-10): \(score) (\(r.label))")
-                for f in r.factors { line("- \(f.name): \(f.detail)") }
-            } else {
-                line("READINESS TODAY: unavailable (no health data)")
+            line("APPLE HEALTH READINESS (1-10, calculated on the phone; newest first)")
+            for r in d.readiness.prefix(7) {
+                if let score = r.score {
+                    line("- \(Schedule.isoDate(r.date)): \(score)/10 \(r.label); " +
+                         (r.result?.components ?? []).map { "\($0.label) \($0.value)" }.joined(separator: "; ") +
+                         (r.adjustmentStatus == AdjustmentStatus.accepted ? "; workout adjusted" : ""))
+                } else {
+                    line("- \(Schedule.isoDate(r.date)): no data")
+                }
             }
         }
 
@@ -250,9 +256,9 @@ public enum RuleBasedCoach {
         if !down.isEmpty { o.append("- Going backwards: " + down.prefix(5).map(\.name).joined(separator: ", ") + ". Check sleep and recovery before pushing these.") }
         if up.isEmpty && flat.isEmpty && down.isEmpty { o.append("- Log a few more sessions to see trends.") }
 
-        if let r = d.readiness, let score = r.score {
+        if let r = d.todayReadiness, let score = r.score {
             o.append(""); o.append("Recovery")
-            o.append("- Readiness today \(score)/10 (\(r.label)). \(r.message)")
+            o.append("- Readiness today \(score)/10 (\(r.label)). \(r.advice)")
         } else if let c = d.latestCheckIn {
             o.append(""); o.append("Recovery")
             o.append("- Latest readiness \(c.score)/100 (\(c.label)). \(c.advice)")
@@ -263,7 +269,7 @@ public enum RuleBasedCoach {
         var focus: [String] = []
         if s.workoutsThisWeek < target { focus.append("Get the remaining \(target - s.workoutsThisWeek) workout(s) in this week.") }
         if let first = flat.first { focus.append("Break the plateau on \(first.name).") }
-        let lowReady = (d.readiness?.score).map { $0 <= 5 } ?? ((d.latestCheckIn?.score ?? 100) < 55)
+        let lowReady = (d.todayReadiness?.score).map { $0 <= 5 } ?? ((d.latestCheckIn?.score ?? 100) < 55)
         if lowReady { focus.append("Prioritise sleep and an easier session until readiness recovers.") }
         if let bad = d.formAnalyses.first(where: { (1...69).contains($0.formScore) }) {
             focus.append("Film your next \(movementName(bad.movement).lowercased()) set and fix the top issue before adding load.")
@@ -283,9 +289,9 @@ public enum RuleBasedCoach {
         o.append("Next workout: day \(nextDay) of \(plan.name)")
         if deload {
             o.append("- This is a deload week: use about \(100 - d.settings.deloadWeightDropPercent)% of your normal weights and stop well short of failure.")
-        } else if let r = d.readiness?.score, r <= 5 {
+        } else if let r = d.todayReadiness?.score, r <= 5 {
             o.append("- Readiness is \(r)/10: drop one set per exercise today.")
-        } else if d.readiness?.score == nil, let c = d.latestCheckIn, c.score < 55 {
+        } else if d.todayReadiness?.score == nil, let c = d.latestCheckIn, c.score < 55 {
             o.append("- Readiness is \(c.score)/100: drop one set per exercise today.")
         }
         o.append("")
@@ -325,10 +331,11 @@ public enum RuleBasedCoach {
 
     public static func recovery(_ d: CoachData) -> String {
         var o: [String] = []
-        if let r = d.readiness, let score = r.score {
+        if let r = d.todayReadiness, let score = r.score {
             o.append("Readiness \(score)/10: \(r.label)")
-            o.append("- \(r.message)")
-            for f in r.factors where f.score < 0.5 { o.append("- \(f.name) is dragging it down (\(f.detail)).") }
+            o.append("- \(r.advice)")
+            for f in r.result?.components ?? [] where f.score < 0.5 { o.append("- \(f.label) is dragging it down (\(f.value)).") }
+            for flag in r.result?.flags ?? [] { o.append("- \(flag)") }
             o.append("")
         }
         guard let log = d.recovery.first else {
@@ -393,31 +400,71 @@ public enum RuleBasedCoach {
 
 // MARK: - Readiness adjustment through the AI
 
-extension AdjustmentPlanner {
-    /**
-     * Asks the AI for today's adjustment. Falls back to the offline rules when there is no key
-     * or the AI fails; `note` says why so the app can tell the user.
-     */
-    public static func suggest(data: AppData, readiness: ReadinessRecord, apiKey: String?, provider: AiProvider? = nil,
-                               today: Date = Date()) async -> (adjustment: DayAdjustment, note: String?)? {
-        guard let score = readiness.score, let plan = data.activePlan else { return nil }
-        let day = data.nextPlanDay(plan)
-        let items = data.plannedItems(plan: plan, planDay: day, today: today)
+public struct AdjustmentSuggestion: Sendable {
+    public var adjustment: PlanAdjustment
+    public var source: String
+    public var error: String?
+}
+
+extension PlanAdjuster {
+    public static let system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only."
+
+    public static func prompt(context: String, readiness: ReadinessScoreResult, planDay: Int, dayName: String, planned: [TodayExercise], unit: String) -> String {
+        var s = context + "\n\n"
+        s += "READINESS TODAY (calculated on the phone from Apple Health): \(readiness.score)/10, \(readiness.label)\n"
+        for c in readiness.components { s += "- \(c.label): \(c.value) (sub-score \(Int(c.score * 10))/10)\n" }
+        for f in readiness.flags { s += "- Warning: \(f)\n" }
+        if !readiness.missing.isEmpty { s += "- Not available: \(readiness.missing.joined(separator: ", "))\n" }
+        s += "\nTODAY'S PLANNED WORKOUT: day \(planDay), \(dayName) (units: \(unit))\n"
+        for p in planned {
+            s += "- id \(p.exerciseId): \(p.name) \(p.sets)x\(p.reps)" + (p.weight > 0 ? " @ \(Progression.fmt(p.weight)) \(unit)" : " (bodyweight or no weight set)") + "\n"
+        }
+        s += "\nREQUEST\n"
+        s += "Adjust today's workout to this readiness. You may reduce sets, reps or weight, skip an exercise (sets 0), or turn the day into a recovery day (mode RECOVERY with every exercise at sets 0 and 3-5 recovery activities with durations). Never increase any target above the plan. With readiness 8 or more use AS_PLANNED and keep the plan. Respect injuries and sore areas.\n"
+        s += "Reply with only this JSON object, no other text:\n"
+        s += aiJsonShape
+        return s
+    }
+
+    /** Asks the AI for today's adjustment; uses the offline rules with no key or on failure. */
+    public static func suggest(data: AppData, readiness: ReadinessScoreResult, plan: WorkoutPlan, planDay: Int, planned: [TodayExercise],
+                               apiKey: String?, provider: AiProvider? = nil, today: Date = Date()) async -> AdjustmentSuggestion {
         let s = data.settings
-        func fallback(_ why: String?) -> (DayAdjustment, String?) {
-            (offline(readiness: score, items: items, library: data.exercises, unit: s.unitSystem, planId: plan.id, planDay: day, date: today), why)
+        let offline = rules(level: readiness.level, score: readiness.score, planId: plan.id, planDay: planDay, planned: planned, unit: s.unitSystem)
+        guard s.aiEnabled, let key = apiKey else {
+            return AdjustmentSuggestion(adjustment: offline, source: "rules", error: apiKey == nil ? "No AI key set" : "AI coach is turned off")
         }
-        guard s.aiEnabled, let key = apiKey else { return fallback("Offline suggestion: add an AI key in Settings for AI adjustments.") }
         let provider = provider ?? AiProviders.byId(s.aiProvider)
-        let library = data.exercises.map(\.name)
-        let p = prompt(readiness: readiness, items: items, unit: s.unitSystem, context: CoachContext.render(data.coachData(today: today)), library: library)
+        let p = prompt(context: CoachContext.render(data.coachData(today: today)), readiness: readiness, planDay: planDay,
+                       dayName: planDayName(plan, planDay), planned: planned, unit: s.unitSystem)
         do {
-            let r = try await provider.complete(AiRequest(model: s.aiModel, system: system, prompt: p), apiKey: key)
-            if r.refused { return fallback("The AI declined, so this is the offline suggestion.") }
-            let adj = try parse(r.text, items: items, library: data.exercises, readiness: score, planId: plan.id, planDay: day, date: today, source: r.model)
-            return (adj, nil)
+            let r = try await provider.complete(AiRequest(model: s.aiModel, system: system, prompt: p, maxTokens: 2000), apiKey: key)
+            if r.refused { return AdjustmentSuggestion(adjustment: offline, source: "rules", error: r.text) }
+            guard let parsed = parseAi(r.text, planId: plan.id, planDay: planDay, planned: planned, unit: s.unitSystem) else {
+                return AdjustmentSuggestion(adjustment: offline, source: "rules", error: "The AI reply could not be read")
+            }
+            return AdjustmentSuggestion(adjustment: parsed, source: r.model, error: nil)
         } catch {
-            return fallback("AI unavailable (\(error.localizedDescription)), so this is the offline suggestion.")
+            return AdjustmentSuggestion(adjustment: offline, source: "rules", error: error.localizedDescription)
         }
+    }
+}
+
+extension AppData {
+    /** Gets a suggestion for today's PENDING row and stores it (or marks NO_PLAN). Returns the updated row. */
+    public static func suggestIfPending(_ data: AppData, row: DailyReadiness, apiKey: String?, provider: AiProvider? = nil,
+                                        today: Date = Date()) async -> DailyReadiness {
+        guard row.adjustmentStatus == AdjustmentStatus.pending, let result = row.result else { return row }
+        var updated = row
+        guard let plan = data.activePlan else { updated.adjustmentStatus = AdjustmentStatus.noPlan; return updated }
+        let day = data.nextPlanDay(plan)
+        let planned = data.todayExercises(plan: plan, planDay: day, today: today)
+        guard !planned.isEmpty else { updated.adjustmentStatus = AdjustmentStatus.noPlan; return updated }
+        let s = await PlanAdjuster.suggest(data: data, readiness: result, plan: plan, planDay: day, planned: planned, apiKey: apiKey, provider: provider, today: today)
+        updated.adjustmentStatus = AdjustmentStatus.suggested
+        updated.adjustmentJson = s.adjustment.toJson()
+        updated.adjustmentSource = s.source
+        updated.adjustmentError = s.error ?? ""
+        return updated
     }
 }

@@ -4,12 +4,14 @@ import XCTest
 fileprivate extension AdjustmentTests {
     @available(*, deprecated, message: "Not actually deprecated. Marked as deprecated to allow inclusion of deprecated tests (which test deprecated functionality) without warnings")
     static nonisolated(unsafe) let __allTests__AdjustmentTests = [
-        ("testAcceptedAdjustmentChangesTodayButNotPlan", testAcceptedAdjustmentChangesTodayButNotPlan),
-        ("testOfflineModerateTrimsVolume", testOfflineModerateTrimsVolume),
-        ("testOfflineReadyKeepsPlan", testOfflineReadyKeepsPlan),
-        ("testParsesAiJsonInsideFences", testParsesAiJsonInsideFences),
-        ("testRejectsNonJson", testRejectsNonJson),
-        ("testSuggestUsesAiAndFallsBack", asyncTest(testSuggestUsesAiAndFallsBack))
+        ("testAdjustmentJsonRoundTripsAndMatchesAndroidKeys", testAdjustmentJsonRoundTripsAndMatchesAndroidKeys),
+        ("testAiSuggestionIsUsedWhenAvailable", asyncTest(testAiSuggestionIsUsedWhenAvailable)),
+        ("testMorningFlowChangesTodayOnly", asyncTest(testMorningFlowChangesTodayOnly)),
+        ("testNoDataLeavesPlanAlone", testNoDataLeavesPlanAlone),
+        ("testOfflineRulesFollowTheLevel", testOfflineRulesFollowTheLevel),
+        ("testParsesAiReplyAndNeverRaisesTargets", testParsesAiReplyAndNeverRaisesTargets),
+        ("testRecoveryModeSkipsExercises", testRecoveryModeSkipsExercises),
+        ("testUnreadableReplyReturnsNil", testUnreadableReplyReturnsNil)
     ]
 }
 
@@ -77,13 +79,18 @@ fileprivate extension ProgressionTests {
 fileprivate extension ReadinessTests {
     @available(*, deprecated, message: "Not actually deprecated. Marked as deprecated to allow inclusion of deprecated tests (which test deprecated functionality) without warnings")
     static nonisolated(unsafe) let __allTests__ReadinessTests = [
-        ("testComputeWaitsForSleepToEnd", testComputeWaitsForSleepToEnd),
-        ("testNoHealthDataGivesDefaultMessage", testNoHealthDataGivesDefaultMessage),
-        ("testPoorNightScoresLow", testPoorNightScoresLow),
-        ("testScoreStaysInRange", testScoreStaysInRange),
-        ("testSleepOnlyStillScores", testSleepOnlyStillScores),
-        ("testStoredOncePerDay", testStoredOncePerDay),
-        ("testWellRestedScoresHigh", testWellRestedScoresHigh)
+        ("testBadNightAndHeavyLoadMeansRecovery", testBadNightAndHeavyLoadMeansRecovery),
+        ("testBands", testBands),
+        ("testCheckInIsIncludedWhenLogged", testCheckInIsIncludedWhenLogged),
+        ("testElevatedBreathingRateLowersScoreAndWarns", testElevatedBreathingRateLowersScoreAndWarns),
+        ("testEpochDay", testEpochDay),
+        ("testGoodNightMeansTrainAsPlanned", testGoodNightMeansTrainAsPlanned),
+        ("testMissingMetricsAreSkippedNotCountedAsZero", testMissingMetricsAreSkippedNotCountedAsZero),
+        ("testNoCoreDataGivesNoScore", testNoCoreDataGivesNoScore),
+        ("testReadsAndroidDetailsJson", testReadsAndroidDetailsJson),
+        ("testScoreStaysBetweenOneAndTen", testScoreStaysBetweenOneAndTen),
+        ("testStoredResultRoundTrips", testStoredResultRoundTrips),
+        ("testTiming", testTiming)
     ]
 }
 @available(*, deprecated, message: "Not actually deprecated. Marked as deprecated to allow inclusion of deprecated tests (which test deprecated functionality) without warnings")
