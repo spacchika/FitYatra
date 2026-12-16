@@ -43,4 +43,21 @@ class WeightUnitsTest {
         assertEquals(0.0, WeightUnits.convert(0.0, "kg", "lb"), 0.0)
         assertEquals(0.0, WeightUnits.convertTarget(0.0, "lb", "kg"), 0.0)
     }
+
+    @Test
+    fun readinessAdjustmentWeightsConvert() {
+        val adj = com.fityatra.app.domain.PlanAdjustment(
+            planId = 1, planDay = 0, mode = com.fityatra.app.domain.AdjustmentMode.REDUCE, summary = "",
+            exercises = listOf(
+                com.fityatra.app.domain.AdjustedExercise(1, 1, "Squat", 3, 5, 100.0, 2, 5, 90.0),
+                com.fityatra.app.domain.AdjustedExercise(2, 2, "Push-up", 3, 10, 0.0, 2, 10, 0.0)
+            )
+        )
+        val lb = adj.convertWeights("kg", "lb")
+        assertEquals(WeightUnits.convertTarget(100.0, "kg", "lb"), lb.exercises[0].originalWeight, 0.0)
+        assertEquals(WeightUnits.convertTarget(90.0, "kg", "lb"), lb.exercises[0].weight, 0.0)
+        assertEquals(0.0, lb.exercises[1].weight, 0.0)
+        assertEquals(lb, com.fityatra.app.domain.PlanAdjustment.fromJson(lb.toJson()))
+        assertEquals(adj, adj.convertWeights("kg", "kg"))
+    }
 }
