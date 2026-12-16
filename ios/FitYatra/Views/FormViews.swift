@@ -48,11 +48,12 @@ struct FormHubView: View {
 
     private func delete(_ a: FormAnalysisRecord) {
         if let f = a.videoFile { try? FileManager.default.removeItem(at: Store.recordingsDir.appendingPathComponent(f)) }
+        SnapshotStore.delete(a.id)
         store.data.deleteFormAnalysis(a)
     }
 }
 
-/** Live camera with pose overlay, rep counter and cues. Saves a `FormAnalysisRecord` when finished. */
+/** Live camera with pose overlay, rep counter, live metrics and cues. Saves a `FormAnalysisRecord` and its snapshots when finished. */
 struct FormCameraView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -68,6 +69,9 @@ struct FormCameraView: View {
     @State private var denied = false
     @State private var front = true
     @State private var resultId: Int64?
+    @State private var shots = SetShots()
+    @State private var capturedIssues = 0
+    var exerciseName: String? = nil
 
     var body: some View {
         ZStack {
@@ -82,7 +86,7 @@ struct FormCameraView: View {
                 .padding()
             } else {
                 CameraPreview(session: camera.session)
-                    .overlay { PoseOverlay(frame: frame, bufferSize: bufferSize) }
+                    .overlay { PoseOverlay(frame: frame, bufferSize: bufferSize, alert: running ? feedback?.alertJoints ?? [] : []) }
                     .ignoresSafeArea()
                 VStack {
                     hud
@@ -92,7 +96,7 @@ struct FormCameraView: View {
                 .padding()
             }
         }
-        .navigationTitle(movement.displayName)
+        .navigationTitle(exerciseName ?? movement.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
@@ -105,10 +109,16 @@ struct FormCameraView: View {
         .navigationDestination(item: $resultId) { FormResultView(analysisId: $0, autoReview: true) }
         .task {
             guard await PoseCamera.requestAccess() else { denied = true; return }
-            camera.onFrame = { f, size in
+            camera.onFrame = { f, size, snapshot in
                 frame = f
                 bufferSize = size
-                if running, let a = analyzer { feedback = a.onFrame(f) }
+                guard running, let a = analyzer else { return }
+                let fb = a.onFrame(f)
+                feedback = fb
+                // Score finished reps against the key frames kept so far, then keep this frame if it is a new key moment.
+                for r in a.takeScoredReps() { shots.onScored(r) }
+                capturedIssues = shots.deviationCount
+                if let key = fb.keyFrame, let image = snapshot() { shots.keep(key, KeyShot(image: image, frame: f, size: size)) }
             }
             camera.configure(front: front)
             camera.start()
@@ -128,16 +138,41 @@ struct FormCameraView: View {
                     }
                     VStack(alignment: .leading) {
                         Text(f.phase.capitalized).font(.headline)
-                        if let angle = f.angle { Text("\(Int(angle))°").font(.subheadline.monospacedDigit()) }
+                        if let s = f.scoreSoFar { Text("Form \(s)/100").font(.subheadline.bold()).foregroundStyle(scoreColor(s)) }
+                        if let s = f.lastRepScore { Text("Last rep \(s)/100").font(.caption) }
                     }
+                    Spacer()
+                    Text(String(format: "%d:%02d", f.elapsedSeconds / 60, f.elapsedSeconds % 60)).font(.subheadline.monospacedDigit())
                 }
                 if !f.bodyInFrame {
                     Text("Step back so your whole body is in frame").font(.subheadline.bold()).foregroundStyle(.yellow)
                 } else if let cue = f.cue {
-                    Text(cue).font(.subheadline.bold()).foregroundStyle(.orange)
+                    Text(cue).font(.subheadline.bold()).foregroundStyle(cue == "Good rep" ? .green : .orange)
                 }
+                if !f.metrics.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                        ForEach(f.metrics) { m in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(m.label).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                                Text(m.value).font(.caption.bold().monospacedDigit()).foregroundStyle(metricColor(m.status))
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+                if capturedIssues > 0 {
+                    Text("📸 \(capturedIssues) form \(capturedIssues == 1 ? "issue" : "issues") captured").font(.caption).foregroundStyle(.yellow)
+                }
+            } else if running {
+                Text("Starting… step into frame").font(.subheadline)
             } else {
                 Text(movement.cameraTip).font(.subheadline)
+                if movement == .general {
+                    Text("FitYatra finds the joint that moves most in your first rep, then checks range, balance and swing on every rep.").font(.caption)
+                }
                 if frame?.points.isEmpty ?? true { Text("Looking for you…").font(.caption) }
             }
         }
@@ -153,7 +188,7 @@ struct FormCameraView: View {
                 Button { Task { await finish() } } label: { Label("Finish", systemImage: "stop.fill").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
             } else {
-                Button { begin() } label: { Label("Start", systemImage: "record.circle").frame(maxWidth: .infinity) }
+                Button { begin() } label: { Label("Start set", systemImage: "record.circle").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
             }
         }
@@ -162,6 +197,8 @@ struct FormCameraView: View {
     private func begin() {
         analyzer = FormAnalyzer(exercise: movement)
         feedback = nil
+        shots = SetShots()
+        capturedIssues = 0
         let url = store.data.settings.saveFormRecordings
             ? Store.recordingsDir.appendingPathComponent("form-\(Int(Date().timeIntervalSince1970)).mp4") : nil
         camera.begin(recordTo: url)
@@ -174,10 +211,23 @@ struct FormCameraView: View {
         camera.stop()
         guard let a = analyzer else { return }
         let s = a.finish()
+        for r in a.takeScoredReps() { shots.onScored(r) }
         let record = FormAnalysisRecord(movement: movement.rawValue, exerciseId: exerciseId, recordedAt: Date(), repCount: s.reps,
                                         formScore: s.formScore, postureScore: s.postureScore, metricsJson: s.metricsJson(),
                                         issues: s.issuesEncoded(), videoFile: video?.lastPathComponent)
-        resultId = store.data.saveFormAnalysis(record)
+        let id = store.data.saveFormAnalysis(record)
+        let set = shots
+        await Task.detached { SnapshotStore.save(id, shots: set) }.value
+        resultId = id
+    }
+
+    private func metricColor(_ s: MetricStatus) -> Color {
+        switch s {
+        case .good: return .green
+        case .warn: return .yellow
+        case .bad: return .orange
+        case .info: return .white
+        }
     }
 }
 
@@ -187,6 +237,8 @@ struct FormResultView: View {
     let analysisId: Int64
     var autoReview = false
     @State private var reviewing = false
+    @State private var snapshots: [SnapshotEntry] = []
+    @State private var zoom: SnapshotEntry?
 
     var body: some View {
         if let a = store.data.formAnalyses.first(where: { $0.id == analysisId }) {
@@ -211,6 +263,7 @@ struct FormResultView: View {
                         }
                     }
                 }
+                if !snapshots.isEmpty { snapshotSection }
                 if let f = a.videoFile, FileManager.default.fileExists(atPath: Store.recordingsDir.appendingPathComponent(f).path) {
                     Section("Recording") {
                         VideoPlayer(player: AVPlayer(url: Store.recordingsDir.appendingPathComponent(f))).frame(height: 320)
@@ -228,16 +281,81 @@ struct FormResultView: View {
                 }
             }
             .navigationTitle("Form result")
-            .task { if autoReview && a.aiFeedback.isEmpty { await review(a) } }
+            .task {
+                snapshots = SnapshotStore.load(analysisId)
+                if autoReview && a.aiFeedback.isEmpty { await review(a) }
+            }
+            .sheet(item: $zoom) { e in
+                SnapshotImage(url: SnapshotStore.file(analysisId, e.file)).padding().presentationDetents([.large])
+            }
         } else {
             EmptyState(text: "This form check was deleted.")
         }
+    }
+
+    @ViewBuilder private var snapshotSection: some View {
+        let deviations = snapshots.filter { $0.kind == "deviation" }
+        Section(deviations.isEmpty ? "Your clean rep" : "Form snapshots") {
+            if deviations.isEmpty {
+                Text("No deviations were captured. This is your reference rep for next time.").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach(snapshots) { e in labelled(e.file, "Rep \(e.rep) · \(e.keyFrame == KeyFrame.bottom.rawValue ? "bottom" : "top")") { zoom = e } }
+                }
+            } else {
+                Text("The worst moment of each problem, captured while you filmed. Red marks the body parts off target; the dashed blue line shows where they should be.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(deviations) { e in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(e.title) · rep \(e.rep)").font(.subheadline.bold())
+                    HStack(alignment: .top, spacing: 8) {
+                        labelled(e.file, "This rep") { zoom = e }
+                        if let ref = e.referenceFile {
+                            labelled(ref, "Your cleanest rep") { zoom = SnapshotEntry(file: ref, kind: "reference", code: "", title: "", fix: "", rep: 0, keyFrame: e.keyFrame, metric: "", measured: "", target: "", off: "") }
+                        }
+                    }
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                        GridRow { Text(""); Text("You").font(.caption2); Text("Target").font(.caption2) }
+                        GridRow { Text(e.metric).font(.caption); Text(e.measured).font(.caption.bold()); Text(e.target).font(.caption) }
+                        if let r = e.referenceMeasured { GridRow { Text("Your clean rep").font(.caption); Text(r).font(.caption.bold()); Text("") } }
+                    }
+                    Text("Difference: \(e.off)").font(.caption.weight(.medium)).foregroundStyle(.red)
+                    Text(e.fix).font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func labelled(_ file: String, _ label: String, onTap: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            SnapshotImage(url: SnapshotStore.file(analysisId, file)).onTapGesture(perform: onTap)
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func review(_ a: FormAnalysisRecord) async {
         reviewing = true
         await store.runCoach(.form, form: a)
         reviewing = false
+    }
+}
+
+/** A saved snapshot JPEG, loaded off the main thread. */
+struct SnapshotImage: View {
+    let url: URL
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            else { Rectangle().fill(.gray.opacity(0.2)).aspectRatio(0.56, contentMode: .fit) }
+        }
+        .task(id: url) {
+            let u = url
+            image = await Task.detached { UIImage(contentsOfFile: u.path) }.value
+        }
     }
 }
 
@@ -265,8 +383,9 @@ struct CameraPreview: UIViewRepresentable {
 struct PoseOverlay: View {
     var frame: PoseFrame?
     var bufferSize: CGSize
+    var alert: Set<FitYatraCore.Joint> = []
 
-    private static let bones: [(FitYatraCore.Joint, FitYatraCore.Joint)] = [
+    static let bones: [(FitYatraCore.Joint, FitYatraCore.Joint)] = [
         (.leftShoulder, .rightShoulder), (.leftHip, .rightHip),
         (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist), (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
         (.leftShoulder, .leftHip), (.rightShoulder, .rightHip),
@@ -279,16 +398,18 @@ struct PoseOverlay: View {
             let scale = min(size.width / bufferSize.width, size.height / bufferSize.height)
             let ox = (size.width - bufferSize.width * scale) / 2, oy = (size.height - bufferSize.height * scale) / 2
             func pt(_ p: P) -> CGPoint { CGPoint(x: ox + p.x * scale, y: oy + p.y * scale) }
-            var path = Path()
+            var path = Path(), bad = Path()
             for (a, b) in Self.bones {
                 if let pa = frame.visible(a, min: 0.3), let pb = frame.visible(b, min: 0.3) {
-                    path.move(to: pt(pa)); path.addLine(to: pt(pb))
+                    if alert.contains(a) && alert.contains(b) { bad.move(to: pt(pa)); bad.addLine(to: pt(pb)) }
+                    else { path.move(to: pt(pa)); path.addLine(to: pt(pb)) }
                 }
             }
             ctx.stroke(path, with: .color(.teal), lineWidth: 3)
-            for (_, p) in frame.points where p.visibility >= 0.3 {
-                let c = pt(p)
-                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(.white))
+            ctx.stroke(bad, with: .color(.red), lineWidth: 5)
+            for (j, p) in frame.points where p.visibility >= 0.3 {
+                let c = pt(p), r: CGFloat = alert.contains(j) ? 6 : 4
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(alert.contains(j) ? .red : .white))
             }
         }
         .allowsHitTesting(false)
