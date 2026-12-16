@@ -35,6 +35,24 @@ FitYatra is an Android personal trainer app. It builds a training plan for you, 
 
 Run tests with `./gradlew testDebugUnitTest`.
 
+## iPhone app (ios/)
+
+A native SwiftUI version of FitYatra for iOS 17+, with the same features as the Android app.
+
+- `ios/FitYatraCore`: a Swift package with all the app logic (program generator, progression, coach prompts, form analysis, readiness score and plan adjustments). It mirrors the Kotlin code, uses Foundation only and has its own tests (`swift test`, also runs on Linux).
+- `ios/FitYatra`: the SwiftUI app. Apple Health (HealthKit) replaces Health Connect, Apple Vision body pose replaces ML Kit, and the AI key is kept in the Keychain.
+- Data is stored as one JSON file in the Android backup format, so backups move between Android and iPhone in both directions.
+- Readiness: each morning after sleep, the score (1-10) is calculated on the phone from sleep, HRV, resting heart rate, breathing rate, blood oxygen, steps and exercise. When it calls for it, the AI coach (or the offline rules without a key) suggests a lighter day. Accepting changes only today's workout; the saved plan never changes. With no Health data the app shows a message and leaves the plan alone.
+
+Build: there is no Xcode project in the repo; it is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```sh
+brew install xcodegen
+cd ios && xcodegen generate && open FitYatra.xcodeproj
+```
+
+The `iOS` GitHub Actions workflow tests the core package, builds the app for the simulator, launches it and uploads `FitYatra-simulator.zip`. Installing on a real iPhone or TestFlight needs an Apple Developer account: set your team in Xcode (Signing & Capabilities) and keep the HealthKit capability.
+
 ## Adding another AI provider
 
 Implement `ai/AiProvider` and add it to `AiProviders.all`. It then appears in Settings with its own model list and key.

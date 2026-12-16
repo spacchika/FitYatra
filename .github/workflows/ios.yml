@@ -1,0 +1,76 @@
+name: iOS
+
+on:
+  push:
+    branches: [main, ios-app]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Test shared logic (FitYatraCore)
+        working-directory: ios/FitYatraCore
+        run: swift test
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build app for the iPhone simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project FitYatra.xcodeproj -scheme FitYatra -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-continue-building-after-errors' -IDEBuildingContinueBuildingAfterErrors=YES build | tee build.log | grep -E "error:|warning: .*FitYatra/|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Launch in the simulator (smoke test)
+        working-directory: ios
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/FitYatra.app
+          xcrun simctl launch "$UDID" com.fityatra.app
+          sleep 20
+          xcrun simctl spawn "$UDID" launchctl list | grep -q com.fityatra.app || { echo "::error::FitYatra is not running 20s after launch"; exit 1; }
+          xcrun simctl io "$UDID" screenshot shot.png
+          sips -Z 700 shot.png --out small.png >/dev/null
+          echo "SCREENSHOT-BEGIN"; base64 -i small.png; echo "SCREENSHOT-END"
+          # Today screen with sample data (debug builds only)
+          xcrun simctl terminate "$UDID" com.fityatra.app
+          xcrun simctl launch "$UDID" com.fityatra.app -FitYatraDemo
+          sleep 12
+          xcrun simctl io "$UDID" screenshot today.png
+          sips -Z 700 today.png --out today-small.png >/dev/null
+          echo "SCREENSHOT2-BEGIN"; base64 -i today-small.png; echo "SCREENSHOT2-END"
+
+      - name: Package simulator app
+        working-directory: ios/build/Build/Products/Debug-iphonesimulator
+        run: ditto -c -k --keepParent FitYatra.app "$GITHUB_WORKSPACE/FitYatra-simulator.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FitYatra-simulator
+          path: FitYatra-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: ios/build.log
