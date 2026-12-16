@@ -6,6 +6,9 @@ import com.fityatra.app.ai.CoachService
 import com.fityatra.app.data.AppRepository
 import com.fityatra.app.data.BackupManager
 import com.fityatra.app.data.FitYatraDatabase
+import com.fityatra.app.health.HealthConnectManager
+import com.fityatra.app.health.ReadinessService
+import com.fityatra.app.health.ReadinessWorker
 
 /** Holds app-wide singletons (simple manual dependency injection). */
 class AppContainer(app: Application) {
@@ -14,7 +17,10 @@ class AppContainer(app: Application) {
     val apiKeys = ApiKeyStore(app)
     val coach = CoachService(repository, apiKeys)
     val backup = BackupManager(database)
+    val health = HealthConnectManager(app)
+    val readiness = ReadinessService(repository, health, coach)
     val recordingsDir = java.io.File(app.filesDir, "form_recordings").apply { mkdirs() }
+    val snapshots = com.fityatra.app.pose.FormSnapshotStore(java.io.File(app.filesDir, "form_snapshots").apply { mkdirs() })
 }
 
 class FitYatraApp : Application() {
@@ -24,5 +30,6 @@ class FitYatraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        ReadinessWorker.schedule(this)
     }
 }

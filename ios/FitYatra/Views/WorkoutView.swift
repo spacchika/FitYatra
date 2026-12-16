@@ -73,7 +73,7 @@ struct WorkoutView: View {
                                                 restEnd = Date().addingTimeInterval(TimeInterval(rest))
                                             },
                                             onDelete: { store.data.deleteSet($0) },
-                                            onFilm: FormExercise.forExerciseName(item.exercise.name).map { m in { filming = (m, item.exercise.id) } })
+                                            onFilm: { filming = (FormExercise.forExerciseName(item.exercise.name), item.exercise.id) })
                             .id("\(item.id)-\(unit)")
                         }
                         Button { showPicker = true } label: { Label("Add exercise", systemImage: "plus").frame(maxWidth: .infinity) }
@@ -94,7 +94,7 @@ struct WorkoutView: View {
             }
             .sheet(isPresented: $showFinish) { finishSheet }
             .fullScreenCover(isPresented: Binding(get: { filming != nil }, set: { if !$0 { filming = nil } })) {
-                if let f = filming { NavigationStack { FormCameraView(movement: f.0, exerciseId: f.1) } }
+                if let f = filming { NavigationStack { FormCameraView(movement: f.0, exerciseId: f.1, exerciseName: store.data.exercises.first { $0.id == f.1 }?.name) } }
             }
             .alert("Discard this workout?", isPresented: $showDiscard) {
                 Button("Discard", role: .destructive) { store.data.discardWorkout(sessionId: sessionId); dismiss() }
