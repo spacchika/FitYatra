@@ -201,6 +201,17 @@ extension AppData {
         return planRows(plan.id, day: planDay).compactMap { pe in exercise(pe.exerciseId).map { buildItem(pe, $0, preview) } }
     }
 
+    /**
+     * What the workout screen would show for `planDay` if it were started now (progression, deload and
+     * today's accepted readiness adjustment included), without creating a session. If a workout for
+     * that day is already in progress, its items are returned instead.
+     */
+    public func previewWorkout(plan: WorkoutPlan, planDay: Int, today: Date = Date()) -> [WorkoutItem] {
+        let session = inProgressSession.flatMap { $0.planId == plan.id && $0.planDay == planDay ? $0 : nil }
+            ?? WorkoutSession(id: -1, planId: plan.id, date: today, isDeload: isDeloadNow(plan, today: today), planDay: planDay)
+        return workoutItems(session, extraExerciseIds: [])
+    }
+
     /** Today's adjustment once it is accepted and made for this plan day. */
     public func acceptedAdjustment(plan: WorkoutPlan, planDay: Int, today: Date = Date()) -> PlanAdjustment? {
         acceptedAdjustment(for: WorkoutSession(id: -1, planId: plan.id, date: today, planDay: planDay))
