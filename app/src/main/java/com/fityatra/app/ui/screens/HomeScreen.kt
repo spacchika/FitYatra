@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import com.fityatra.app.AppContainer
+import com.fityatra.app.data.WorkoutItem
 import com.fityatra.app.data.entities.*
 import com.fityatra.app.data.toLocalDate
 import com.fityatra.app.domain.*
@@ -36,7 +37,8 @@ data class TodayInfo(
     val dayName: String,
     val plannedToday: Boolean,
     val deload: Boolean,
-    val exerciseNames: List<String>,
+    /** The next day's exercises with today's targets, as the workout screen would show them. */
+    val items: List<WorkoutItem>,
     val inProgressId: Long?
 )
 
@@ -82,7 +84,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            combine(repo.activePlan, repo.completedSessions) { plan, _ -> plan }.collect { refresh(it) }
+            // Readiness is included so the preview picks up an accepted or undone adjustment.
+            combine(repo.activePlan, repo.completedSessions, readiness) { plan, _, _ -> plan }.collect { refresh(it) }
         }
     }
 
@@ -91,10 +94,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         if (plan == null) { today = null; return }
         val next = repo.nextPlanDay(plan)
         val planned = Schedule.plannedDay(LocalDate.now(), plan.daysPerWeek) != null
-        val names = repo.coachData().planExercises.filter { it.first.dayOfWeek == next && it.first.exerciseType == "main" }.map { it.second }
+        val inProgress = repo.inProgressSession()
+        val planDay = inProgress?.takeIf { it.planId == plan.id }?.planDay ?: next
         today = TodayInfo(
-            plan, next, planDayName(plan, next), planned,
-            repo.isDeloadNow(plan, repo.getSettings()), names, repo.inProgressSession()?.id
+            plan, planDay, planDayName(plan, planDay), planned,
+            repo.isDeloadNow(plan, repo.getSettings()), repo.previewWorkout(plan, planDay), inProgress?.id
         )
     }
 
@@ -144,7 +148,11 @@ fun HomeScreen(nav: NavHostController) {
                                 ?.let { PlanAdjustment.fromJson(it.adjustmentJson) }?.takeIf { it.planId == today.plan.id && it.planDay == today.nextDay }
                             if (adj != null) Pill(if (adj.mode == AdjustmentMode.RECOVERY) "Recovery day" else "Adjusted for readiness", MaterialTheme.colorScheme.primaryContainer)
                         }
-                        if (today.exerciseNames.isNotEmpty()) Text(today.exerciseNames.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                        if (today.items.isNotEmpty()) TodayExerciseList(today.items, settings.unitSystem)
+                        else Text("No exercises on this day.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { nav.navigate(Routes.preview(today.nextDay)) }, contentPadding = PaddingValues(0.dp)) {
+                            Text("See exercise details")
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { vm.startWorkout(today.nextDay) { nav.navigate(Routes.workout(it)) } }) {
                                 Text(if (today.inProgressId != null) "Resume" else "Start workout")
@@ -216,7 +224,7 @@ fun HomeScreen(nav: NavHostController) {
             text = {
                 Column {
                     (1..today.plan.daysPerWeek).forEach { d ->
-                        TextButton(onClick = { showDayPicker = false; vm.startWorkout(d) { nav.navigate(Routes.workout(it)) } }) {
+                        TextButton(onClick = { showDayPicker = false; nav.navigate(Routes.preview(d)) }) {
                             Text("Day $d · ${planDayName(today.plan, d)}")
                         }
                     }

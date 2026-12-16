@@ -41,6 +41,7 @@ private val tabs = listOf(
 
 object Routes {
     fun workout(id: Long) = "workout/$id"
+    fun preview(day: Int) = "preview/$day"
     fun plan(id: Long) = "plan/$id"
     fun formCamera(movement: String, exerciseId: Long? = null) = "form/camera/$movement?exerciseId=${exerciseId ?: -1}"
     fun formResult(id: Long) = "form/result/$id"
@@ -96,6 +97,9 @@ private fun AppNav(startDestination: String) {
             composable("library") { ExerciseLibraryScreen(nav) }
             composable("workout/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
                 WorkoutScreen(nav, it.arguments!!.getLong("id"))
+            }
+            composable("preview/{day}", listOf(navArgument("day") { type = NavType.IntType })) {
+                WorkoutPreviewScreen(nav, it.arguments!!.getInt("day"))
             }
             composable("coach") { CoachScreen(nav) }
             composable("coach/run/{type}") { CoachScreen(nav, it.arguments?.getString("type")) }
