@@ -12,23 +12,26 @@ FitYatra is an Android personal trainer app. It builds a training plan for you, 
 - **Form camera**: on-device pose tracking (ML Kit) with rep counting, live cues, a form score and fixes for squat, lunge, hinge, push-up, overhead press, curl and plank. Optional video saving (private app storage).
 - **Posture check**: 10-second standing scan scoring shoulder tilt, hip tilt, forward head and lean, with a trend over time.
 - **AI coach**: workout analysis, next-workout recommendations, recovery advice from daily check-ins, form reviews and free-form questions. Uses Claude through the Anthropic API with your own key, stored encrypted on the phone. The provider and model can be changed in Settings; an offline rule-based coach is used when no key is set.
+- **Readiness from Health Connect**: each morning, once last night's sleep has ended and synced, FitYatra reads sleep and sleep stages, HRV, resting heart rate, steps, exercise, breathing rate and blood oxygen from Health Connect and calculates a 1-10 readiness score on the phone. Health Connect has no stress data, so physiological stress is read from HRV and resting heart rate against your 14-day baseline. If there is no data, you get a default message and the plan is left alone. For scores below 8 the AI coach suggests changes to today's workout (fewer sets or reps, lighter weights, or a recovery day). Accepting changes only today's workout; the saved plan never changes. An hourly background job does this with the app closed when Health Connect allows background reads, and posts a notification.
 - **Backup**: export/import all data as JSON through the system file picker (local storage, Google Drive, OneDrive…).
 
 ## Project structure
 
-- `app/src/main/java/com/fityatra/app/data` – Room database (v3), DAOs, repository, backup
-- `.../domain` – program generator, progression, schedule, stats, readiness (pure Kotlin)
+- `app/src/main/java/com/fityatra/app/data` – Room database (v4), DAOs, repository, backup
+- `.../domain` – program generator, progression, schedule, stats, readiness score and plan adjustment (pure Kotlin)
 - `.../pose` – pose maths, form analyser and CameraX/ML Kit bridge
+- `.../health` – Health Connect reader, readiness service and morning background job
 - `.../ai` – AI provider interface, Anthropic provider, coach context, offline coach
 - `.../ui` – Jetpack Compose screens
 - `app/schemas` – exported Room schemas
-- `app/src/test` – unit tests for the generator, progression, form analyser and coach
+- `app/src/test` – unit tests for the generator, progression, form analyser, coach, readiness score and plan adjustment
 
 ## Getting started
 
 1. Open the project in Android Studio (JDK 17, Android SDK 35).
 2. Run on a device with a camera (Android 8.0+).
 3. Optional: add an Anthropic API key in Settings → AI coach.
+4. Optional: connect Health Connect in Settings → Health Connect (or from the Readiness card on the Today tab).
 
 Run tests with `./gradlew testDebugUnitTest`.
 

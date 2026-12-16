@@ -7,14 +7,14 @@ plugins {
 
 android {
     namespace 'com.fityatra.app'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.fityatra.app"
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName "2.0"
+        versionCode 3
+        versionName "2.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -88,6 +88,12 @@ dependencies {
     // AI coach (Claude) and encrypted storage for the API key
     implementation 'com.anthropic:anthropic-java:3.19.0'
     implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+
+    // Health Connect (sleep, heart rate, HRV, steps...) and a daily background job for the readiness score
+    implementation 'androidx.health.connect:connect-client:1.1.0'
+    implementation 'androidx.work:work-runtime-ktx:2.10.5'
+    // Health Connect pulls Guava in at runtime only, which hides ListenableFuture (used by CameraX) from the compiler.
+    implementation 'com.google.guava:guava:31.1-android'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'

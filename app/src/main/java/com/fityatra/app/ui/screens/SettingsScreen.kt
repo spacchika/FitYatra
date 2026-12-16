@@ -169,6 +169,8 @@ fun SettingsScreen(nav: NavHostController) {
                 }
             }
 
+            HealthConnectSettings()
+
             SectionCard("Form camera") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -186,7 +188,7 @@ fun SettingsScreen(nav: NavHostController) {
                     OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import") }
                 }
             }
-            Text("FitYatra 2.0", style = MaterialTheme.typography.labelSmall)
+            Text("FitYatra 2.1", style = MaterialTheme.typography.labelSmall)
         }
     }
     confirmImport?.let { uri ->
