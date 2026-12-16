@@ -63,4 +63,4 @@ fun LineChart(
     }
 }
 
-private fun fmt(v: Float) = if (v == v.toInt().toFloat()) v.toInt().toString() else String.format("%.1f", v)
+private fun fmt(v: Float): String { val r = Math.round(v * 10) / 10f; return if (r == r.toInt().toFloat()) r.toInt().toString() else String.format("%.1f", r) }

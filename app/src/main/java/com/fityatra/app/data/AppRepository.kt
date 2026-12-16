@@ -1,5 +1,6 @@
 package com.fityatra.app.data
 
+import androidx.room.withTransaction
 import com.fityatra.app.ai.CoachData
 import com.fityatra.app.data.entities.*
 import com.fityatra.app.domain.*
@@ -61,6 +62,25 @@ class AppRepository(private val db: FitYatraDatabase) {
     val settings: Flow<UserSettings> = settingsDao.observe().map { it ?: UserSettings() }
     suspend fun getSettings(): UserSettings = settingsDao.get() ?: UserSettings()
     suspend fun saveSettings(s: UserSettings) = settingsDao.save(s.copy(id = 1))
+
+    /**
+     * Switches between kg and lb and converts every stored weight (logged sets, plan targets,
+     * readiness plan adjustments, body weight log and profile body weight) so the numbers stay
+     * correct, not just the label.
+     */
+    suspend fun changeWeightUnit(to: String): Boolean = db.withTransaction {
+        val s = getSettings()
+        val from = s.unitSystem
+        if (from == to) return@withTransaction false
+        setDao.updateSets(setDao.getAllOnce().filter { it.weight > 0 }.map { it.copy(weight = WeightUnits.convert(it.weight, from, to)) })
+        planExerciseDao.updateWorkoutPlanExercises(planExerciseDao.getAllOnce().filter { it.weight > 0 }.map { it.copy(weight = WeightUnits.convertTarget(it.weight, from, to)) })
+        bodyDao.updateAll(bodyDao.getAllOnce().map { it.copy(bodyWeight = WeightUnits.convert(it.bodyWeight, from, to)) })
+        readinessDao.getAllOnce().filter { it.adjustmentJson.isNotBlank() }.forEach { r ->
+            PlanAdjustment.fromJson(r.adjustmentJson)?.let { readinessDao.update(r.copy(adjustmentJson = it.convertWeights(from, to).toJson())) }
+        }
+        settingsDao.save(s.copy(id = 1, unitSystem = to, bodyWeight = WeightUnits.convert(s.bodyWeight, from, to)))
+        true
+    }
 
     // ---------- Exercises ----------
 

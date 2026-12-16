@@ -56,6 +56,19 @@ data class PlanAdjustment(
         .put("recovery", JSONArray(recoveryActivities))
         .toString()
 
+    /**
+     * The same adjustment with every weight in [to] instead of [from]. Weights are plan targets, so
+     * they are rounded to a loadable plate the same way the saved plan's targets are.
+     */
+    fun convertWeights(from: String, to: String): PlanAdjustment = if (from == to) this else copy(
+        exercises = exercises.map {
+            it.copy(
+                originalWeight = WeightUnits.convertTarget(it.originalWeight, from, to),
+                weight = WeightUnits.convertTarget(it.weight, from, to)
+            )
+        }
+    )
+
     companion object {
         fun fromJson(json: String): PlanAdjustment? = runCatching {
             val o = JSONObject(json)
