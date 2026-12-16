@@ -81,7 +81,9 @@ public enum Progression {
     }
 
     public static func fmt(_ v: Double) -> String {
-        v == v.rounded(.down) && abs(v) < 1e12 ? String(Int(v)) : String(format: "%.1f", v)
+        // Round first so converted weights such as 99.99999999 show as "100".
+        let r = (v * 10).rounded() / 10
+        return r == r.rounded(.down) && abs(r) < 1e12 ? String(Int(r)) : String(format: "%.1f", r)
     }
 }
 
