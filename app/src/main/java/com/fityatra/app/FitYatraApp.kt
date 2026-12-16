@@ -20,6 +20,7 @@ class AppContainer(app: Application) {
     val health = HealthConnectManager(app)
     val readiness = ReadinessService(repository, health, coach)
     val recordingsDir = java.io.File(app.filesDir, "form_recordings").apply { mkdirs() }
+    val snapshots = com.fityatra.app.pose.FormSnapshotStore(java.io.File(app.filesDir, "form_snapshots").apply { mkdirs() })
 }
 
 class FitYatraApp : Application() {

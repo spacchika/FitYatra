@@ -1,6 +1,8 @@
 package com.fityatra.app.pose
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.common.InputImage
@@ -17,7 +19,7 @@ data class FrameSize(val width: Int, val height: Int)
  * frames in upright image coordinates.
  */
 class PoseFrameAnalyzer(
-    private val onFrame: (PoseFrame, FrameSize) -> Unit
+    private val onFrame: (PoseFrame, FrameSize, snapshot: () -> Bitmap?) -> Unit
 ) : ImageAnalysis.Analyzer, Closeable {
 
     private val detector = PoseDetection.getClient(
@@ -31,11 +33,23 @@ class PoseFrameAnalyzer(
         val size = if (rotation == 90 || rotation == 270) FrameSize(imageProxy.height, imageProxy.width) else FrameSize(imageProxy.width, imageProxy.height)
         val ts = System.currentTimeMillis()
         detector.process(InputImage.fromMediaImage(media, rotation))
-            .addOnSuccessListener { pose -> onFrame(pose.toFrame(ts), size) }
-            .addOnCompleteListener { imageProxy.close() }
+            .addOnCompleteListener { task ->
+                // One listener so the image is still open while the caller decides whether to keep a snapshot.
+                if (task.isSuccessful) onFrame(task.result.toFrame(ts), size) { runCatching { uprightBitmap(imageProxy, rotation) }.getOrNull() }
+                imageProxy.close()
+            }
     }
 
     override fun close() = detector.close()
+
+    /** Upright copy of the camera frame, scaled so its long side is at most 640 px. */
+    private fun uprightBitmap(imageProxy: ImageProxy, rotation: Int): Bitmap {
+        val src = imageProxy.toBitmap()
+        val longSide = maxOf(src.width, src.height)
+        val k = if (longSide > 640) 640f / longSide else 1f
+        val m = Matrix().apply { postRotate(rotation.toFloat()); postScale(k, k) }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    }
 }
 
 fun Pose.toFrame(ts: Long): PoseFrame {
