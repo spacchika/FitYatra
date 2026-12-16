@@ -41,6 +41,9 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         private set
 
     fun save(s: UserSettings) = viewModelScope.launch { repo.saveSettings(s) }
+    fun changeUnit(to: String) = viewModelScope.launch {
+        if (repo.changeWeightUnit(to)) message = "All weights converted to $to"
+    }
     fun hasKey(provider: String) = c.apiKeys.get(provider) != null
     fun setKey(provider: String, key: String?) { c.apiKeys.set(provider, key); message = if (key.isNullOrBlank()) "API key removed" else "API key saved" }
 
@@ -64,7 +67,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         message = "New plan created and activated"
     }
 
-    fun recordingsSizeMb(): Double = (c.recordingsDir.listFiles()?.sumOf { it.length() } ?: 0L) / 1_048_576.0
+    fun recordingsSizeMb(): Double = ((c.recordingsDir.listFiles()?.sumOf { it.length() } ?: 0L) + c.snapshots.sizeBytes()) / 1_048_576.0
 
     fun export(uri: android.net.Uri, context: android.content.Context) = viewModelScope.launch {
         message = try {
@@ -118,9 +121,10 @@ fun SettingsScreen(nav: NavHostController) {
                 Label("Days per week"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (2..6).forEach { d -> FilterChip(s.trainingDaysPerWeek == d, { vm.save(s.copy(trainingDaysPerWeek = d)) }, { Text("$d") }) }
                 }
-                Label("Units"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("kg", "lb").forEach { u -> FilterChip(s.unitSystem == u, { vm.save(s.copy(unitSystem = u)) }, { Text(u) }) }
+                Label("Weight units"); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WeightUnits.all.forEach { u -> FilterChip(s.unitSystem == u, { vm.changeUnit(u) }, { Text(u) }) }
                 }
+                Text("Switching converts your logged sets, plan targets and body weight.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(limitsText ?: s.limitations, { limitsText = it; vm.save(s.copy(limitations = it)) }, label = { Text("Injuries or limitations") }, modifier = Modifier.fillMaxWidth())
                 OutlinedButton(onClick = { vm.regeneratePlan() }) { Text("Build a new plan from this profile") }
             }
@@ -165,6 +169,8 @@ fun SettingsScreen(nav: NavHostController) {
                 }
             }
 
+            HealthConnectSettings()
+
             SectionCard("Form camera") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -182,7 +188,7 @@ fun SettingsScreen(nav: NavHostController) {
                     OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import") }
                 }
             }
-            Text("FitYatra 2.0", style = MaterialTheme.typography.labelSmall)
+            Text("FitYatra 2.1", style = MaterialTheme.typography.labelSmall)
         }
     }
     confirmImport?.let { uri ->

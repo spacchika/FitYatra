@@ -30,6 +30,24 @@ final class AppDataTests: XCTestCase {
         XCTAssertEqual(summary.exercises.first?.name, "Squat")
     }
 
+    func testPreviewMatchesWorkoutWithoutStartingIt() {
+        var d = AppData()
+        d.ensureSeedData()
+        _ = d.createPlan(ProgramGenerator.generate(TraineeProfile(goal: .strength, experience: .intermediate, daysPerWeek: 3)), goal: .strength, activate: true)
+        let plan = d.activePlan!
+        let t0 = date(2026, 12, 14, 18)
+        let preview = d.previewWorkout(plan: plan, planDay: 2, today: t0)
+        XCTAssertFalse(preview.isEmpty)
+        XCTAssertTrue(d.sessions.isEmpty, "previewing does not start a workout")
+        XCTAssertEqual(Set(preview.map(\.planExercise?.id)), Set(d.planRows(plan.id, day: 2).map { Optional($0.id) }))
+
+        let s = d.startWorkout(plan, planDay: 2, now: t0)
+        let started = d.workoutItems(d.session(s)!, extraExerciseIds: [])
+        XCTAssertEqual(preview.map(\.exercise.id), started.map(\.exercise.id))
+        XCTAssertEqual(preview.map(\.targetSets), started.map(\.targetSets))
+        XCTAssertEqual(preview.map(\.suggestedWeight), started.map(\.suggestedWeight))
+    }
+
     func testBackupRoundTripAndAndroidCompatibility() throws {
         // A trimmed Android backup: dates are epoch milliseconds, unknown keys ignored, missing fields defaulted.
         let android = """

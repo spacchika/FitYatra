@@ -1,7 +1,14 @@
 package com.fityatra.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -19,6 +26,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.fityatra.app.AppContainer
+import com.fityatra.app.ui.assistant.AssistantScreen
+import com.fityatra.app.ui.assistant.OrbButton
 import com.fityatra.app.ui.screens.*
 
 val LocalContainer = staticCompositionLocalOf<AppContainer> { error("No container") }
@@ -41,6 +50,7 @@ private val tabs = listOf(
 
 object Routes {
     fun workout(id: Long) = "workout/$id"
+    fun preview(day: Int) = "preview/$day"
     fun plan(id: Long) = "plan/$id"
     fun formCamera(movement: String, exerciseId: Long? = null) = "form/camera/$movement?exerciseId=${exerciseId ?: -1}"
     fun formResult(id: Long) = "form/result/$id"
@@ -50,19 +60,30 @@ object Routes {
 fun FitYatraRoot(container: AppContainer) {
     CompositionLocalProvider(LocalContainer provides container) {
         var start by remember { mutableStateOf<String?>(null) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var greet by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             start = if (container.repository.getSettings().onboardingComplete) "home" else "onboarding"
+            // The voice coach greets you as the app opens (once a day by default).
+            val prefs = com.fityatra.app.assistant.AssistantPrefs(context)
+            greet = start == "home" && prefs.shouldGreet()
+            if (greet) prefs.markGreeted()
         }
-        start?.let { AppNav(it) }
+        start?.let { AppNav(it, greet) }
     }
 }
 
 @Composable
-private fun AppNav(startDestination: String) {
+private fun AppNav(startDestination: String, greetOnOpen: Boolean = false) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+    var assistantOpen by rememberSaveable { mutableStateOf(greetOnOpen) }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
+        floatingActionButton = {
+            if (route == "home") OrbButton(onClick = { assistantOpen = true })
+        },
         bottomBar = {
             if (tabs.any { it.route == route }) {
                 NavigationBar {
@@ -97,6 +118,9 @@ private fun AppNav(startDestination: String) {
             composable("workout/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
                 WorkoutScreen(nav, it.arguments!!.getLong("id"))
             }
+            composable("preview/{day}", listOf(navArgument("day") { type = NavType.IntType })) {
+                WorkoutPreviewScreen(nav, it.arguments!!.getInt("day"))
+            }
             composable("coach") { CoachScreen(nav) }
             composable("coach/run/{type}") { CoachScreen(nav, it.arguments?.getString("type")) }
             composable("progress") { ProgressScreen(nav) }
@@ -114,7 +138,16 @@ private fun AppNav(startDestination: String) {
             }
         }
     }
+    AnimatedVisibility(assistantOpen, enter = fadeIn() + scaleIn(initialScale = 0.96f), exit = fadeOut()) {
+        AssistantScreen(
+            container = LocalContainer.current,
+            onStartWorkout = { id -> assistantOpen = false; nav.navigate(Routes.workout(id)) },
+            onClose = { assistantOpen = false }
+        )
+    }
+    }
 }
+
 
 /** Shared top bar with an optional back arrow. */
 @OptIn(ExperimentalMaterial3Api::class)

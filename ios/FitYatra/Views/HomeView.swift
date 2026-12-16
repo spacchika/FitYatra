@@ -1,12 +1,18 @@
 import SwiftUI
 import FitYatraCore
 
+/** Where the Today tab navigates. Swapping preview for workout replaces the pushed screen in place. */
+private enum HomeRoute: Hashable {
+    case preview(Int)
+    case workout(Int64)
+}
+
 struct HomeView: View {
     @Environment(Store.self) private var store
     @State private var showCheckIn = false
     @State private var showDayPicker = false
     @State private var reviewing: DailyReadiness?
-    @State private var openWorkout: Int64?
+    @State private var route: HomeRoute?
 
     private var d: AppData { store.data }
 
@@ -35,24 +41,31 @@ struct HomeView: View {
         .refreshable { await store.refreshReadiness() }
         .sheet(isPresented: $showCheckIn) { CheckInSheet() }
         .sheet(item: $reviewing) { AdjustmentSheet(row: $0) }
-        .navigationDestination(item: $openWorkout) { WorkoutView(sessionId: $0) }
+        .navigationDestination(item: $route) { r in
+            switch r {
+            case .workout(let id): WorkoutView(sessionId: id)
+            case .preview(let day):
+                if let plan = d.activePlan { WorkoutPreviewView(plan: plan, day: day) { start(plan, day) } }
+            }
+        }
         .confirmationDialog("Choose a day", isPresented: $showDayPicker) {
             if let plan = d.activePlan {
                 ForEach(1...max(plan.daysPerWeek, 1), id: \.self) { day in
-                    Button("Day \(day) · \(planDayName(plan, day))") { start(plan, day) }
+                    Button("Day \(day) · \(planDayName(plan, day))") { route = .preview(day) }
                 }
             }
         }
     }
 
     private func start(_ plan: WorkoutPlan, _ day: Int) {
-        openWorkout = store.data.startWorkout(plan, planDay: day)
+        route = .workout(store.data.startWorkout(plan, planDay: day))
     }
 
     @ViewBuilder private var nextWorkoutCard: some View {
         if let plan = d.activePlan {
             let inProgress = d.inProgressSession
-            let next = d.nextPlanDay(plan)
+            // While a workout is in progress, show that session's day.
+            let next = inProgress.flatMap { $0.planId == plan.id ? $0.planDay : nil } ?? d.nextPlanDay(plan)
             let adj = d.acceptedAdjustment(plan: plan, planDay: next)
             SectionCard(inProgress != nil ? "Workout in progress" : "Next workout") {
                 Text(plan.name).font(.caption).foregroundStyle(.secondary)
@@ -62,10 +75,12 @@ struct HomeView: View {
                     if d.isDeloadNow(plan) { Pill(text: "Deload week", color: .purple) }
                     if let adj { Pill(text: adj.mode == .RECOVERY ? "Recovery day" : "Adjusted for readiness", color: .orange) }
                 }
-                let names = d.plannedItems(plan: plan, planDay: next).filter { $0.planExercise?.exerciseType == "main" }.map(\.exercise.name)
-                if !names.isEmpty { Text(names.joined(separator: " · ")).font(.subheadline) }
+                let items = d.previewWorkout(plan: plan, planDay: next)
+                if items.isEmpty { Text("No exercises on this day.").font(.caption).foregroundStyle(.secondary) }
+                else { TodayExerciseList(items: items, unit: d.settings.unitSystem) }
+                Button("See exercise details") { route = .preview(next) }.font(.subheadline)
                 HStack {
-                    Button(inProgress != nil ? "Resume" : "Start workout") { start(plan, inProgress?.planDay ?? next) }
+                    Button(inProgress != nil ? "Resume" : "Start workout") { start(plan, next) }
                         .buttonStyle(.borderedProminent)
                     if inProgress == nil { Button("Other day") { showDayPicker = true }.buttonStyle(.bordered) }
                 }

@@ -22,9 +22,10 @@ import com.fityatra.app.data.entities.*
         FormAnalysis::class,
         RecoveryLog::class,
         CoachInsight::class,
-        BodyMetric::class
+        BodyMetric::class,
+        DailyReadiness::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -40,6 +41,7 @@ abstract class FitYatraDatabase : RoomDatabase() {
     abstract fun recoveryLogDao(): RecoveryLogDao
     abstract fun coachInsightDao(): CoachInsightDao
     abstract fun bodyMetricDao(): BodyMetricDao
+    abstract fun dailyReadinessDao(): DailyReadinessDao
 
     companion object {
         @Volatile
@@ -62,6 +64,12 @@ abstract class FitYatraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_3_4_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         fun getDatabase(context: Context): FitYatraDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -69,7 +77,7 @@ abstract class FitYatraDatabase : RoomDatabase() {
                     FitYatraDatabase::class.java,
                     "fityatra_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                 INSTANCE = instance
                 instance
@@ -118,4 +126,10 @@ val MIGRATION_2_3_SQL = listOf<String>(
     "CREATE INDEX IF NOT EXISTS `index_workout_sessions_planId` ON `workout_sessions` (`planId`)",
     "CREATE INDEX IF NOT EXISTS `index_workout_sets_sessionId` ON `workout_sets` (`sessionId`)",
     "CREATE INDEX IF NOT EXISTS `index_workout_sets_exerciseId` ON `workout_sets` (`exerciseId`)"
+)
+
+/** Kept in sync with schemas/com.fityatra.app.data.FitYatraDatabase/4.json. */
+val MIGRATION_3_4_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `daily_readiness` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, `computedAt` INTEGER NOT NULL, `score` INTEGER, `label` TEXT NOT NULL, `advice` TEXT NOT NULL, `detailsJson` TEXT NOT NULL, `adjustmentStatus` TEXT NOT NULL, `adjustmentJson` TEXT NOT NULL, `adjustmentSource` TEXT NOT NULL, `adjustmentError` TEXT NOT NULL)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS `index_daily_readiness_epochDay` ON `daily_readiness` (`epochDay`)"
 )
