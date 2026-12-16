@@ -18,7 +18,9 @@ data class WorkoutItem(
     val targetReps: Int,
     val suggestedWeight: Double,
     val suggestion: String?,
-    val lastTime: List<WorkoutSet>
+    val lastTime: List<WorkoutSet>,
+    /** Set when today's readiness adjustment changed this exercise. */
+    val readinessNote: String? = null
 )
 
 /** Single entry point for all app data. */
@@ -34,6 +36,7 @@ class AppRepository(private val db: FitYatraDatabase) {
     private val recoveryDao = db.recoveryLogDao()
     private val insightDao = db.coachInsightDao()
     private val bodyDao = db.bodyMetricDao()
+    private val readinessDao = db.dailyReadinessDao()
 
     val database get() = db
 
@@ -158,7 +161,46 @@ class AppRepository(private val db: FitYatraDatabase) {
         return sessionDao.insertSession(WorkoutSession(planId = plan.id, date = Date(), planDay = planDay, isDeload = deload))
     }
 
-    suspend fun workoutItems(session: WorkoutSession, extraExerciseIds: List<Long>): List<WorkoutItem> {
+    /**
+     * Today's targets with the accepted readiness adjustment applied. The adjustment only exists on
+     * the day's readiness row, so the saved plan (and every other day) keeps its original targets.
+     */
+    suspend fun workoutItems(session: WorkoutSession, extraExerciseIds: List<Long>, applyReadiness: Boolean = true): List<WorkoutItem> {
+        val items = baseWorkoutItems(session, extraExerciseIds)
+        if (!applyReadiness) return items
+        val adj = acceptedAdjustmentFor(session) ?: return items
+        val logged = setDao.observeSetsBySessionOnce(session.id).map { it.exerciseId }.toSet()
+        val unit = getSettings().unitSystem
+        return items.mapNotNull { item ->
+            val a = adj.exercises.firstOrNull { it.planExerciseId == item.planExercise?.id } ?: return@mapNotNull item
+            if (!a.changed) return@mapNotNull item
+            if (a.skipped) return@mapNotNull if (item.exercise.id in logged) item.copy(readinessNote = "Skipped today for recovery") else null
+            val planned = "${a.originalSets}×${a.originalReps}" + if (a.originalWeight > 0) " @ ${Progression.fmt(a.originalWeight)} $unit" else ""
+            item.copy(
+                targetSets = a.sets,
+                targetReps = a.reps,
+                suggestedWeight = if (a.originalWeight > 0) a.weight else item.suggestedWeight,
+                readinessNote = "Adjusted for readiness (planned $planned)" + if (a.note.isNotBlank()) ". ${a.note}" else ""
+            )
+        }
+    }
+
+    /** The accepted adjustment for the session's day, if it was made for this plan day. */
+    suspend fun acceptedAdjustmentFor(session: WorkoutSession): PlanAdjustment? {
+        val r = readinessDao.getForDay(session.date.toLocalDate().toEpochDay()) ?: return null
+        if (r.adjustmentStatus != AdjustmentStatus.ACCEPTED) return null
+        return PlanAdjustment.fromJson(r.adjustmentJson)?.takeIf { it.planId == session.planId && it.planDay == session.planDay }
+    }
+
+    /** Targets for a plan day as the workout screen would show them today, before any readiness change. */
+    suspend fun todayExercises(plan: WorkoutPlan, planDay: Int): List<TodayExercise> {
+        val preview = WorkoutSession(id = -1, planId = plan.id, date = Date(), planDay = planDay, isDeload = isDeloadNow(plan, getSettings()))
+        return baseWorkoutItems(preview, emptyList())
+            .filter { it.planExercise != null && it.planExercise.exerciseType == "main" }
+            .map { TodayExercise(it.planExercise!!.id, it.exercise.id, it.exercise.name, it.targetSets, it.targetReps, it.suggestedWeight) }
+    }
+
+    private suspend fun baseWorkoutItems(session: WorkoutSession, extraExerciseIds: List<Long>): List<WorkoutItem> {
         val settings = getSettings()
         val planned = planExerciseDao.getExercisesForDay(session.planId, session.planDay)
         val items = planned.mapNotNull { pe ->
@@ -221,6 +263,15 @@ class AppRepository(private val db: FitYatraDatabase) {
         formDao.update(a.copy(videoPath = null))
     }
 
+    // ---------- Readiness ----------
+
+    fun observeReadiness(day: LocalDate): Flow<DailyReadiness?> = readinessDao.observeForDay(day.toEpochDay())
+    suspend fun readinessFor(day: LocalDate) = readinessDao.getForDay(day.toEpochDay())
+    suspend fun saveReadiness(r: DailyReadiness): Long = readinessDao.upsert(r)
+    suspend fun workoutsInLast3Days(today: LocalDate): Int =
+        sessionDao.getRecentCompleted(20).count { !it.date.toLocalDate().isBefore(today.minusDays(2)) }
+    suspend fun checkInFor(day: LocalDate): RecoveryLog? = recoveryDao.getRecent(5).firstOrNull { it.date.toLocalDate() == day }
+
     // ---------- Recovery, coach, body ----------
 
     val recoveryLogs: Flow<List<RecoveryLog>> = recoveryDao.observeAll()
@@ -250,7 +301,8 @@ class AppRepository(private val db: FitYatraDatabase) {
             recentSets = setDao.getCompletedSetsSince(since),
             recovery = recoveryDao.getRecent(14),
             formAnalyses = formDao.getRecent(20),
-            bodyMetrics = bodyDao.getAllOnce()
+            bodyMetrics = bodyDao.getAllOnce(),
+            readiness = readinessDao.getRecent(7)
         )
     }
 }

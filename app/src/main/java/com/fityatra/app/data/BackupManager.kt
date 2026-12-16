@@ -16,7 +16,7 @@ class BackupManager(private val db: FitYatraDatabase) {
     suspend fun export(): String {
         val root = JSONObject()
         root.put("app", "FitYatra")
-        root.put("version", 3)
+        root.put("version", 4)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("categories", arr(db.categoryDao().getAllCategoriesOnce()) { JSONObject().put("id", it.id).put("name", it.name) })
         root.put("exercises", arr(db.exerciseDao().getAllExercisesOnce()) {
@@ -62,6 +62,11 @@ class BackupManager(private val db: FitYatraDatabase) {
         })
         root.put("bodyMetrics", arr(db.bodyMetricDao().getAllOnce()) {
             JSONObject().put("id", it.id).put("date", it.date.time).put("bodyWeight", it.bodyWeight).putOpt("bodyFatPercent", it.bodyFatPercent).putOpt("waistCm", it.waistCm)
+        })
+        root.put("dailyReadiness", arr(db.dailyReadinessDao().getAllOnce()) {
+            JSONObject().put("id", it.id).put("epochDay", it.epochDay).put("computedAt", it.computedAt.time).putOpt("score", it.score)
+                .put("label", it.label).put("advice", it.advice).put("detailsJson", it.detailsJson).put("adjustmentStatus", it.adjustmentStatus)
+                .put("adjustmentJson", it.adjustmentJson).put("adjustmentSource", it.adjustmentSource).put("adjustmentError", it.adjustmentError)
         })
         return root.toString(2)
     }
@@ -122,6 +127,12 @@ class BackupManager(private val db: FitYatraDatabase) {
             db.bodyMetricDao().insertAll(list(root, "bodyMetrics") {
                 BodyMetric(it.getLong("id"), Date(it.getLong("date")), it.getDouble("bodyWeight"),
                     if (it.has("bodyFatPercent")) it.getDouble("bodyFatPercent") else null, if (it.has("waistCm")) it.getDouble("waistCm") else null)
+            })
+            db.dailyReadinessDao().insertAll(list(root, "dailyReadiness") {
+                DailyReadiness(it.getLong("id"), it.getLong("epochDay"), Date(it.getLong("computedAt")),
+                    if (it.has("score") && !it.isNull("score")) it.getInt("score") else null, it.optString("label"), it.optString("advice"),
+                    it.optString("detailsJson", "{}"), it.optString("adjustmentStatus", AdjustmentStatus.NONE), it.optString("adjustmentJson"),
+                    it.optString("adjustmentSource"), it.optString("adjustmentError"))
             })
         }
     }
