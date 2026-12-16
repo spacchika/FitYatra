@@ -130,13 +130,13 @@ fun WorkoutScreen(nav: NavHostController, sessionId: Long) {
             }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (vm.items.isEmpty()) item { EmptyState(if (session == null) "Loading…" else "No exercises planned for this day. Add one below.") }
+            if (vm.items.isEmpty()) item { EmptyState(if (session == null) "Loading…" else "No exercises for this day (or all skipped for a readiness recovery day). Add one below.") }
             items(vm.items, key = { it.exercise.id }) { item ->
                 ExerciseLogCard(
                     item = item, unit = unit, logged = sets.filter { it.exerciseId == item.exercise.id },
                     onLog = { reps, w, rpe -> vm.logSet(item, reps, w, rpe) },
                     onDelete = { vm.deleteSet(it) },
-                    onFilm = FormExercise.forExerciseName(item.exercise.name)?.let { m -> { nav.navigate(Routes.formCamera(m.name, item.exercise.id)) } }
+                    onFilm = { nav.navigate(Routes.formCamera(FormExercise.forExerciseName(item.exercise.name).name, item.exercise.id)) }
                 )
             }
             item {
@@ -198,7 +198,7 @@ private fun ExerciseLogCard(
 ) {
     val timed = item.exercise.name in ProgramGenerator.timedExercises
     val step = if (unit == "lb") 5.0 else 2.5
-    var weight by remember(item.exercise.id) { mutableDoubleStateOf(logged.lastOrNull()?.weight ?: item.suggestedWeight) }
+    var weight by remember(item.exercise.id, unit) { mutableDoubleStateOf(logged.lastOrNull()?.weight ?: item.suggestedWeight) }
     var reps by remember(item.exercise.id) { mutableIntStateOf(logged.lastOrNull()?.reps ?: item.targetReps) }
     var rpe by remember(item.exercise.id) { mutableIntStateOf(0) }
     val done = logged.size >= item.targetSets
@@ -209,6 +209,7 @@ private fun ExerciseLogCard(
         val target = "${item.targetSets} × ${item.targetReps}${if (timed) " s" else ""}" + if (item.suggestedWeight > 0) " @ ${fmt(item.suggestedWeight)} $unit" else ""
         Text("Target: $target", fontWeight = FontWeight.Medium)
         item.suggestion?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        item.readinessNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary) }
         if (item.lastTime.isNotEmpty()) Text("Last time: " + item.lastTime.joinToString { if (it.weight > 0) "${fmt(it.weight)}×${it.reps}" else "${it.reps}" }, style = MaterialTheme.typography.bodySmall)
         item.planExercise?.notes?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         logged.forEachIndexed { i, s ->

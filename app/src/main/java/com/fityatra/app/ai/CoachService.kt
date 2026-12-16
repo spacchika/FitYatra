@@ -3,7 +3,11 @@ package com.fityatra.app.ai
 import com.fityatra.app.data.AppRepository
 import com.fityatra.app.data.entities.CoachInsight
 import com.fityatra.app.data.entities.FormAnalysis
+import com.fityatra.app.domain.*
 import java.util.Date
+
+/** A readiness plan adjustment and who wrote it. [error] explains why the offline rules were used. */
+data class AdjustmentSuggestion(val adjustment: PlanAdjustment, val source: String, val error: String? = null)
 
 enum class InsightType(val title: String) {
     ANALYSIS("Workout analysis"),
@@ -66,6 +70,59 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         val id = repo.saveInsight(insight)
         if (type == InsightType.FORM && formAnalysis != null) repo.updateFormAnalysis(formAnalysis.copy(aiFeedback = content))
         return insight.copy(id = id)
+    }
+
+    /**
+     * Asks the AI how to change today's workout for this readiness score. The score itself is
+     * calculated on the phone; only the suggestion comes from the AI. Falls back to offline rules
+     * when there is no key, AI is off, or the reply can't be used.
+     */
+    suspend fun suggestReadinessAdjustment(
+        readiness: ReadinessScoreResult,
+        planId: Long,
+        planDay: Int,
+        dayName: String,
+        planned: List<TodayExercise>
+    ): AdjustmentSuggestion {
+        val data = repo.coachData()
+        val settings = data.settings
+        val provider = AiProviders.byId(settings.aiProvider)
+        val key = keys.get(provider.id)
+        val offline = { PlanAdjuster.rules(readiness.level, readiness.score, planId, planDay, planned, settings.unitSystem) }
+        if (!settings.aiEnabled || key == null) {
+            return AdjustmentSuggestion(offline(), "rules", if (key == null) "No AI key set" else "AI coach is turned off")
+        }
+        val prompt = buildString {
+            append(CoachContext.render(data))
+            appendLine()
+            appendLine()
+            appendLine("READINESS TODAY (calculated on the phone from Health Connect): ${readiness.score}/10, ${readiness.label}")
+            readiness.components.forEach { appendLine("- ${it.label}: ${it.value} (sub-score ${(it.score * 10).toInt()}/10)") }
+            readiness.flags.forEach { appendLine("- Warning: $it") }
+            if (readiness.missing.isNotEmpty()) appendLine("- Not available: ${readiness.missing.joinToString()}")
+            appendLine()
+            appendLine("TODAY'S PLANNED WORKOUT: day $planDay, $dayName (units: ${settings.unitSystem})")
+            planned.forEach { p ->
+                appendLine("- id ${p.exerciseId}: ${p.name} ${p.sets}x${p.reps}" + if (p.weight > 0) " @ ${Progression.fmt(p.weight)} ${settings.unitSystem}" else " (bodyweight or no weight set)")
+            }
+            appendLine()
+            appendLine("REQUEST")
+            appendLine("Adjust today's workout to this readiness. You may reduce sets, reps or weight, skip an exercise (sets 0), or turn the day into a recovery day (mode RECOVERY with every exercise at sets 0 and 3-5 recovery activities with durations). Never increase any target above the plan. With readiness 8 or more use AS_PLANNED and keep the plan. Respect injuries and sore areas.")
+            appendLine("Reply with only this JSON object, no other text:")
+            append(PlanAdjuster.AI_JSON_SHAPE)
+        }
+        return try {
+            val response = provider.complete(
+                AiRequest(model = settings.aiModel, system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only.", prompt = prompt, maxTokens = 2000),
+                key
+            )
+            if (response.refused) return AdjustmentSuggestion(offline(), "rules", response.text)
+            val parsed = PlanAdjuster.parseAi(response.text, planId, planDay, planned, settings.unitSystem)
+                ?: return AdjustmentSuggestion(offline(), "rules", "The AI reply could not be read")
+            AdjustmentSuggestion(parsed, response.model)
+        } catch (e: AiException) {
+            AdjustmentSuggestion(offline(), "rules", e.message)
+        }
     }
 
     private fun prompt(type: InsightType, d: CoachData, question: String?, form: FormAnalysis?): String {

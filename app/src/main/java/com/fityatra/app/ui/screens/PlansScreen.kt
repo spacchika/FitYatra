@@ -307,9 +307,7 @@ fun ExerciseLibraryScreen(nav: NavHostController) {
                             Text(listOfNotNull(catNames[e.categoryId], e.description.ifBlank { null }, if (!e.isBuiltin) "custom" else null).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall)
                         }
-                        com.fityatra.app.pose.FormExercise.forExerciseName(e.name)?.let { m ->
-                            TextButton(onClick = { nav.navigate(Routes.formCamera(m.name, e.id)) }) { Text("Form") }
-                        }
+                        TextButton(onClick = { nav.navigate(Routes.formCamera(com.fityatra.app.pose.FormExercise.forExerciseName(e.name).name, e.id)) }) { Text("Form") }
                         if (!e.isBuiltin) IconButton(onClick = { vm.delete(e) }) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
                     }
                 }

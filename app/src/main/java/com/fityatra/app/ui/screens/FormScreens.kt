@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -147,8 +149,12 @@ private fun postureMetricTrend(list: List<FormAnalysis>): String? {
 class FormCameraViewModel(private val c: AppContainer) : ViewModel() {
     val settings = c.repository.settings.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
     val recordingsDir: File get() = c.recordingsDir
-    suspend fun save(summary: FormSummary, exerciseId: Long?, video: File?): Long =
-        c.repository.saveFormAnalysis(
+    var exerciseName by mutableStateOf<String?>(null)
+        private set
+    fun loadExercise(id: Long?) { if (id != null) viewModelScope.launch { exerciseName = c.repository.exerciseById(id)?.name } }
+
+    suspend fun save(summary: FormSummary, exerciseId: Long?, video: File?, shots: SetShots): Long {
+        val id = c.repository.saveFormAnalysis(
             FormAnalysis(
                 movement = summary.exercise.name, exerciseId = exerciseId, recordedAt = Date(), repCount = summary.reps,
                 formScore = summary.formScore, postureScore = summary.postureScore,
@@ -156,14 +162,50 @@ class FormCameraViewModel(private val c: AppContainer) : ViewModel() {
                 videoPath = video?.takeIf { it.exists() && it.length() > 0 }?.absolutePath
             )
         )
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { c.snapshots.save(id, shots.worst(), shots.reference, shots.referenceRep) }
+        }
+        return id
+    }
+}
+
+/**
+ * Snapshots kept while filming: the current rep's key frames, the worst example of each deviation,
+ * and the cleanest rep to compare against.
+ */
+class SetShots {
+    private val pending = mutableMapOf<KeyFrame, KeyShot>()
+    private val worstByCode = linkedMapOf<String, Pair<Deviation, KeyShot>>()
+    val reference = mutableMapOf<KeyFrame, KeyShot>()
+    var referenceRep: Int? = null
+        private set
+    var deviationCount by mutableIntStateOf(0)
+        private set
+
+    fun keep(key: KeyFrame, shot: KeyShot) { pending[key] = shot }
+
+    fun onScored(r: RepResult) {
+        if (r.deviations.isEmpty()) {
+            // First clean rep becomes the reference.
+            if (referenceRep == null && pending.isNotEmpty()) { reference.putAll(pending); referenceRep = r.rep }
+        } else r.deviations.forEach { d ->
+            val shot = pending[d.keyFrame] ?: return@forEach
+            val prev = worstByCode[d.issue.code]
+            if (prev == null || d.off > prev.first.off) worstByCode[d.issue.code] = d to shot
+        }
+        deviationCount = worstByCode.size
+    }
+
+    fun worst(): List<Pair<Deviation, KeyShot>> = worstByCode.values.take(6)
 }
 
 private enum class CamState { READY, COUNTDOWN, RUNNING, SAVING }
 
 @Composable
 fun FormCameraScreen(nav: NavHostController, movementName: String, exerciseId: Long?) {
-    val movement = FormExercise.from(movementName) ?: FormExercise.SQUAT
+    val movement = FormExercise.from(movementName) ?: FormExercise.GENERAL
     val vm = appViewModel { FormCameraViewModel(it) }
+    LaunchedEffect(exerciseId) { vm.loadExercise(exerciseId) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -171,7 +213,7 @@ fun FormCameraScreen(nav: NavHostController, movementName: String, exerciseId: L
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(movement.displayName, nav)
+        AppTopBar(vm.exerciseName ?: movement.displayName, nav)
         if (!granted) {
             EmptyState("FitYatra needs the camera to track your form. Video is analysed on this phone.")
             Button(onClick = { permission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.padding(16.dp)) { Text("Allow camera") }
@@ -181,6 +223,14 @@ fun FormCameraScreen(nav: NavHostController, movementName: String, exerciseId: L
     }
 }
 
+private fun statusColor(s: MetricStatus) = when (s) {
+    MetricStatus.GOOD -> Color(0xFF69F0AE)
+    MetricStatus.WARN -> Color(0xFFFFD740)
+    MetricStatus.BAD -> Color(0xFFFF6E40)
+    MetricStatus.INFO -> Color.White
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movement: FormExercise, exerciseId: Long?, saveVideo: Boolean) {
     val context = LocalContext.current
@@ -193,15 +243,22 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
     var frameSize by remember { mutableStateOf(FrameSize(480, 640)) }
     var feedback by remember { mutableStateOf<LiveFeedback?>(null) }
     var analyzer by remember { mutableStateOf<FormAnalyzer?>(null) }
+    var shots by remember { mutableStateOf(SetShots()) }
     var recording by remember { mutableStateOf<Recording?>(null) }
     var videoFile by remember { mutableStateOf<File?>(null) }
     var videoAvailable by remember { mutableStateOf(true) }
     val videoCapture = remember { VideoCapture.withOutput(Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()) }
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val frontNow = rememberUpdatedState(front)
     val poseAnalyzer = remember {
-        PoseFrameAnalyzer { frame, size ->
+        PoseFrameAnalyzer { frame, size, snapshot ->
             pose = frame; frameSize = size
-            analyzer?.let { feedback = it.onFrame(frame) }
+            val a = analyzer ?: return@PoseFrameAnalyzer
+            val fb = a.onFrame(frame)
+            feedback = fb
+            // Score finished reps against the key frames kept so far, then keep this frame if it is a new key moment.
+            a.takeScoredReps().forEach { shots.onScored(it) }
+            fb.keyFrame?.let { key -> snapshot()?.let { bmp -> shots.keep(key, KeyShot(bmp, frame, size, frontNow.value)) } }
         }
     }
     DisposableEffect(Unit) { onDispose { poseAnalyzer.close(); executor.shutdown(); recording?.stop() } }
@@ -219,10 +276,13 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
         } else { provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis); false }
     }
 
+    fun finishSet() = stopAndSave(nav, vm, exerciseId, { state = it }, { analyzer }, { shots }, { recording?.stop(); recording = null }, { videoFile }, scope)
+
     fun start() {
         state = CamState.COUNTDOWN
         scope.launch {
             for (i in 3 downTo 1) { countdown = i; delay(1000) }
+            shots = SetShots()
             analyzer = FormAnalyzer(movement)
             feedback = null
             if (saveVideo && videoAvailable) {
@@ -232,7 +292,7 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
                     .start(ContextCompat.getMainExecutor(context)) { }
             }
             state = CamState.RUNNING
-            if (movement == FormExercise.POSTURE) { delay(10_000); if (state == CamState.RUNNING) stopAndSave(nav, vm, exerciseId, { state = it }, { analyzer }, { recording?.stop(); recording = null }, { videoFile }, scope) }
+            if (movement == FormExercise.POSTURE) { delay(10_000); if (state == CamState.RUNNING) finishSet() }
         }
     }
 
@@ -240,6 +300,7 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
         AndroidView({ previewView }, Modifier.fillMaxSize())
         Canvas(Modifier.fillMaxSize()) {
             val p = pose ?: return@Canvas
+            val alert = if (state == CamState.RUNNING) feedback?.alertJoints ?: emptySet() else emptySet()
             val scale = maxOf(size.width / frameSize.width, size.height / frameSize.height)
             val dx = (size.width - frameSize.width * scale) / 2
             val dy = (size.height - frameSize.height * scale) / 2
@@ -249,24 +310,47 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
             }
             skeletonBones.forEach { (a, b) ->
                 val pa = p.visible(a); val pb = p.visible(b)
-                if (pa != null && pb != null) drawLine(Color(0xFF00E676), map(pa), map(pb), strokeWidth = 8f)
+                val bad = a in alert && b in alert
+                if (pa != null && pb != null) drawLine(if (bad) Color(0xFFFF3D00) else Color(0xFF00E676), map(pa), map(pb), strokeWidth = if (bad) 12f else 8f)
             }
-            p.points.values.filter { it.visibility > 0.5f }.forEach { drawCircle(Color.White, 9f, map(it)) }
+            p.points.forEach { (j, pt) -> if (pt.visibility > 0.5f) drawCircle(if (j in alert) Color(0xFFFF3D00) else Color.White, if (j in alert) 13f else 9f, map(pt)) }
         }
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x99000000)).padding(12.dp)) {
             when (state) {
                 CamState.READY -> {
                     Text(movement.cameraTip, color = Color.White)
+                    if (movement == FormExercise.GENERAL) Text("FitYatra finds the joint that moves most in your first rep, then checks range, balance and swing on every rep.", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     if (saveVideo && !videoAvailable) Text("This phone can't record and analyse at the same time; the set will be analysed without saving video.", color = Color.Yellow, style = MaterialTheme.typography.bodySmall)
                 }
                 CamState.COUNTDOWN -> Text("Get ready… $countdown", color = Color.White, style = MaterialTheme.typography.headlineMedium)
                 CamState.RUNNING -> {
                     val fb = feedback
+                    if (fb == null) Text("Starting… step into frame", color = Color.White)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (movement.isHold) "${fb?.holdSeconds ?: 0} s" else "${fb?.reps ?: 0} reps", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        if (recording != null) Text("● REC", color = Color.Red, fontWeight = FontWeight.Bold)
+                        Text(if (movement.isHold) "${fb?.holdSeconds ?: 0} s" else "${fb?.reps ?: 0} reps", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            fb?.scoreSoFar?.let { Text("Form $it/100", color = statusColor(if (it >= 80) MetricStatus.GOOD else if (it >= 60) MetricStatus.WARN else MetricStatus.BAD), fontWeight = FontWeight.Bold) }
+                            fb?.lastRepScore?.let { Text("Last rep $it/100", color = Color.White, style = MaterialTheme.typography.bodySmall) }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            val t = fb?.elapsedSeconds ?: 0
+                            Text("${t / 60}:${(t % 60).toString().padStart(2, '0')}", color = Color.White)
+                            if (recording != null) Text("● REC", color = Color.Red, fontWeight = FontWeight.Bold)
+                        }
                     }
                     fb?.cue?.let { Text(it, color = if (it == "Good rep") Color(0xFF69F0AE) else Color(0xFFFFD740), style = MaterialTheme.typography.titleMedium) }
+                    if (fb != null && fb.metrics.isNotEmpty()) {
+                        FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            fb.metrics.forEach { m ->
+                                Column(Modifier.background(Color(0x66000000), MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                    Text(m.label, color = Color(0xFFBDBDBD), style = MaterialTheme.typography.labelSmall)
+                                    Text(m.value, color = statusColor(m.status), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    if (shots.deviationCount > 0) Text("📸 ${shots.deviationCount} form ${if (shots.deviationCount == 1) "issue" else "issues"} captured", color = Color(0xFFFFD740), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
                 CamState.SAVING -> Text("Analysing…", color = Color.White)
             }
@@ -278,7 +362,7 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
                     Button(onClick = { start() }, modifier = Modifier.weight(1f)) { Text(if (movement == FormExercise.POSTURE) "Start 10 s check" else "Start set") }
                 }
                 CamState.RUNNING -> Button(
-                    onClick = { stopAndSave(nav, vm, exerciseId, { state = it }, { analyzer }, { recording?.stop(); recording = null }, { videoFile }, scope) },
+                    onClick = { finishSet() },
                     modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) { Text("Finish set") }
                 else -> {}
@@ -289,23 +373,30 @@ private fun CameraSession(nav: NavHostController, vm: FormCameraViewModel, movem
 
 private fun stopAndSave(
     nav: NavHostController, vm: FormCameraViewModel, exerciseId: Long?,
-    setState: (CamState) -> Unit, analyzer: () -> FormAnalyzer?, stopRecording: () -> Unit, video: () -> File?,
+    setState: (CamState) -> Unit, analyzer: () -> FormAnalyzer?, shots: () -> SetShots, stopRecording: () -> Unit, video: () -> File?,
     scope: kotlinx.coroutines.CoroutineScope
 ) {
     setState(CamState.SAVING)
     stopRecording()
     scope.launch {
         delay(600) // let the recorder finalise the file
-        val summary = analyzer()?.finish() ?: return@launch
-        val id = vm.save(summary, exerciseId, video())
+        val a = analyzer() ?: return@launch
+        val summary = a.finish()
+        val set = shots()
+        a.takeScoredReps().forEach { set.onScored(it) }
+        val id = vm.save(summary, exerciseId, video(), set)
         nav.navigate(Routes.formResult(id)) { popUpTo("form/camera/{movement}?exerciseId={exerciseId}") { inclusive = true } }
     }
 }
 
 // ------------------------------ Result ------------------------------
 
-class FormResultViewModel(private val c: AppContainer, id: Long) : ViewModel() {
+class FormResultViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {
     val analysis = c.repository.observeFormAnalysis(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    var snapshots by mutableStateOf<List<SnapshotEntry>>(emptyList())
+        private set
+    init { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { snapshots = c.snapshots.load(id) } }
+    fun snapshotFile(name: String): File = c.snapshots.file(id, name)
     val all = c.repository.formAnalyses.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     var reviewing by mutableStateOf(false)
         private set
@@ -315,7 +406,7 @@ class FormResultViewModel(private val c: AppContainer, id: Long) : ViewModel() {
         viewModelScope.launch { try { c.coach.run(InsightType.FORM, formAnalysis = a) } finally { reviewing = false } }
     }
     fun deleteVideo() = viewModelScope.launch { analysis.value?.let { c.repository.deleteRecording(it) } }
-    fun delete(done: () -> Unit) = viewModelScope.launch { analysis.value?.let { c.repository.deleteFormAnalysis(it) }; done() }
+    fun delete(done: () -> Unit) = viewModelScope.launch { analysis.value?.let { c.repository.deleteFormAnalysis(it) }; c.snapshots.delete(id); done() }
 }
 
 private val metricLabels = mapOf(
@@ -323,7 +414,9 @@ private val metricLabels = mapOf(
     "bottom_torsoLean" to "Torso lean at bottom (°)", "avg_shoulderTilt" to "Shoulder tilt (°)", "avg_hipTilt" to "Hip tilt (°)",
     "avg_headForward" to "Forward head (× torso)", "bottom_kneeWidthRatio" to "Knee/ankle width at bottom", "bottom_kneeAsymmetry" to "Left/right knee difference (°)",
     "avg_bodyLine" to "Body line (° , 180 = straight)", "holdSeconds" to "Hold time (s)", "avg_torsoLean" to "Average torso lean (°)",
-    "avg_shoulderHipShift" to "Sideways shift (× torso)", "avg_elbowDrift" to "Elbow drift (× torso)"
+    "avg_shoulderHipShift" to "Sideways shift (× torso)", "avg_elbowDrift" to "Elbow drift (× torso)",
+    "avgRangeOfMotion" to "Range of motion (°)", "bottom_forearmLean" to "Forearm angle at bottom (°)",
+    "avg_armRaise" to "Average arm raise (°)", "avgRepToRepSeconds" to "Average rep-to-rep time (s)", "goodHoldSeconds" to "Hold time in good form (s)", "bottom_elbowAsymmetry" to "Left/right elbow difference (°)"
 )
 
 @Composable
@@ -378,6 +471,7 @@ fun FormResultScreen(nav: NavHostController, id: Long) {
                     }
                 }
             }
+            if (vm.snapshots.isNotEmpty()) item { SnapshotsCard(vm.snapshots, vm::snapshotFile) }
             item {
                 SectionCard("AI form review") {
                     if (analysis.aiFeedback.isNotBlank()) CoachText(analysis.aiFeedback)
@@ -408,4 +502,67 @@ fun FormResultScreen(nav: NavHostController, id: Long) {
         confirmButton = { TextButton(onClick = { vm.delete { nav.popBackStack() } }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
     )
+}
+
+// ------------------------------ Snapshots ------------------------------
+
+@Composable
+private fun SnapshotsCard(entries: List<SnapshotEntry>, file: (String) -> File) {
+    var zoom by remember { mutableStateOf<String?>(null) }
+    val deviations = entries.filter { it.kind == "deviation" }
+    SectionCard(if (deviations.isEmpty()) "Your clean rep" else "Form snapshots") {
+        if (deviations.isEmpty()) {
+            Text("No deviations were captured. This is your reference rep for next time.", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                entries.forEach { e -> SnapshotImage(file(e.file), "Rep ${e.rep} · ${if (e.keyFrame == KeyFrame.BOTTOM.name) "bottom" else "top"}", Modifier.weight(1f)) { zoom = e.file } }
+            }
+        } else {
+            Text("The worst moment of each problem, captured while you filmed. Red marks the body parts off target; the dashed blue line shows where they should be.", style = MaterialTheme.typography.bodySmall)
+        }
+        deviations.forEach { e ->
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            Text("${e.title} · rep ${e.rep}", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SnapshotImage(file(e.file), "This rep", Modifier.weight(1f)) { zoom = e.file }
+                if (e.referenceFile != null) SnapshotImage(file(e.referenceFile), "Your cleanest rep", Modifier.weight(1f)) { zoom = e.referenceFile }
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                DiffRow("", "You", "Target", header = true)
+                DiffRow(e.metric, e.measured, e.target)
+                e.referenceMeasured?.let { DiffRow("Your clean rep", it, "") }
+                Text("Difference: ${e.off}", color = Color(0xFFC62828), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            }
+            Text(e.fix, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    zoom?.let { name ->
+        val bmp = remember(name) { FormSnapshotStore.decode(file(name)) }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { zoom = null }) {
+            bmp?.let {
+                androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().clickable { zoom = null }, contentScale = ContentScale.FillWidth)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SnapshotImage(f: File, label: String, modifier: Modifier, onClick: () -> Unit) {
+    var bmp by remember(f) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(f) { bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { FormSnapshotStore.decode(f) } }
+    Column(modifier) {
+        bmp?.let {
+            androidx.compose.foundation.Image(it.asImageBitmap(), label, Modifier.fillMaxWidth().aspectRatio(it.width.toFloat() / it.height).clickable(onClick = onClick), contentScale = ContentScale.Crop)
+        } ?: Box(Modifier.fillMaxWidth().aspectRatio(0.75f).background(Color(0xFFE0E0E0)))
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun DiffRow(label: String, you: String, target: String, header: Boolean = false) {
+    val style = if (header) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall
+    Row {
+        Text(label, Modifier.weight(1.4f), style = style)
+        Text(you, Modifier.weight(1f), style = style, fontWeight = if (header) FontWeight.Normal else FontWeight.Bold)
+        Text(target, Modifier.weight(1f), style = style)
+    }
 }
