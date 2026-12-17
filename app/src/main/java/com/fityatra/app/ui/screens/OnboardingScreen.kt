@@ -127,7 +127,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 else -> {
                     Title("AI coach (optional)")
                     val provider = AiProviders.all.first()
-                    Text("Paste an Anthropic API key to turn on AI analysis of your workouts, recovery and form. Without one, FitYatra uses its built-in offline coach. You can add or change this later in Settings.")
+                    Text("Paste an Anthropic API key to turn on AI analysis of your workouts, recovery and form. Without one, FitYatra uses its built-in offline coach. You can add or change this later in Settings, including pointing the coach at your own model server.")
                     Text(provider.apiKeyHelp, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(s.apiKey, { vm.state = s.copy(apiKey = it) }, label = { Text("API key") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())

@@ -23,4 +23,15 @@ class ApiKeyStore(context: Context) {
             if (value.isNullOrBlank()) remove("key_$providerId") else putString("key_$providerId", value.trim())
         }.apply()
     }
+
+    /** Server address for self-hosted providers. */
+    fun baseUrl(providerId: String): String? = prefs.getString("url_$providerId", null)?.takeIf { it.isNotBlank() }
+
+    fun setBaseUrl(providerId: String, value: String?) {
+        prefs.edit().apply {
+            if (value.isNullOrBlank()) remove("url_$providerId") else putString("url_$providerId", value.trim())
+        }.apply()
+    }
+
+    fun connection(providerId: String) = AiConnection(get(providerId), baseUrl(providerId))
 }

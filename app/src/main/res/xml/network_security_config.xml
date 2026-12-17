@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The AI coach can talk to a self-hosted model server ("My server" in Settings), which on a home or
+  office network is often plain http on a LAN or VPN address that can't be listed here in advance.
+  Plain http is therefore allowed; Settings warns when an http address looks public.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <!-- Lets a self-hosted https server use a certificate from a CA the user installed on the phone. -->
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
