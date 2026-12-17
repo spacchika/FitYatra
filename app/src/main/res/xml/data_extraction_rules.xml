@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. Aesthetic mode photos are kept out of cloud backup and device-to-device transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="physique/" />
+        <exclude domain="sharedpref" path="physique.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="physique/" />
+        <exclude domain="sharedpref" path="physique.xml" />
+    </device-transfer>
+</data-extraction-rules>

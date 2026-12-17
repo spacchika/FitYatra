@@ -21,6 +21,8 @@ class AppContainer(app: Application) {
     val readiness = ReadinessService(repository, health, coach)
     val recordingsDir = java.io.File(app.filesDir, "form_recordings").apply { mkdirs() }
     val snapshots = com.fityatra.app.pose.FormSnapshotStore(java.io.File(app.filesDir, "form_snapshots").apply { mkdirs() })
+    /** Aesthetic mode photos: encrypted, on-device only. */
+    val physique = com.fityatra.app.physique.PhysiqueStore(app)
 }
 
 class FitYatraApp : Application() {

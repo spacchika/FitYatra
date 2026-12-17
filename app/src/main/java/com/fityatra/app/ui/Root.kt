@@ -136,6 +136,11 @@ private fun AppNav(startDestination: String, greetOnOpen: Boolean = false) {
             composable("form/result/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
                 FormResultScreen(nav, it.arguments!!.getLong("id"))
             }
+            composable("aesthetic") { AestheticHubScreen(nav) }
+            composable("aesthetic/capture") { AestheticCaptureScreen(nav) }
+            composable("aesthetic/result/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
+                AestheticResultScreen(nav, it.arguments!!.getLong("id"))
+            }
         }
     }
     AnimatedVisibility(assistantOpen, enter = fadeIn() + scaleIn(initialScale = 0.96f), exit = fadeOut()) {

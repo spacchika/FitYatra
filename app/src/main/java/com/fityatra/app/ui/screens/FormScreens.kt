@@ -92,6 +92,12 @@ fun FormHubScreen(nav: NavHostController) {
                     }
                 }
             }
+            item {
+                SectionCard("Aesthetic mode") {
+                    Text("Physique photos (head removed, kept encrypted on this phone) to find lagging areas, like a flat upper chest, and add the right exercises.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { nav.navigate("aesthetic") }, modifier = Modifier.fillMaxWidth()) { Text("Open aesthetic mode") }
+                }
+            }
             val posture = analyses.filter { it.movement == FormExercise.POSTURE.name }.sortedBy { it.recordedAt }
             item {
                 SectionCard("Posture trend") {

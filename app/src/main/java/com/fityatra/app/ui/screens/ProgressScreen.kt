@@ -118,6 +118,7 @@ fun ProgressScreen(nav: NavHostController) {
                 }
             }
             item { OutlinedButton(onClick = { nav.navigate("form") }, modifier = Modifier.fillMaxWidth()) { Text("Form & posture trends") } }
+            item { OutlinedButton(onClick = { nav.navigate("aesthetic") }, modifier = Modifier.fillMaxWidth()) { Text("Aesthetic mode: physique check") } }
         }
     }
     if (addingWeight) {
