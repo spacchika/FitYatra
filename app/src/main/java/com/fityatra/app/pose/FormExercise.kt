@@ -29,7 +29,7 @@ enum class FormExercise(
         fun forExerciseName(name: String): FormExercise {
             val n = name.lowercase()
             return when {
-                n.contains("leg curl") || n.contains("leg extension") || n.contains("upright row") || n.contains("rowing") -> GENERAL
+                n.contains("leg curl") || n.contains("leg extension") || n.contains("upright row") || n.contains("rowing") || n.contains("straight-arm") -> GENERAL
                 n.contains("split squat") || n.contains("lunge") || n.contains("step-up") -> LUNGE
                 n.contains("squat") || n.contains("leg press") -> SQUAT
                 n.contains("deadlift") || n.contains("hip thrust") || n.contains("glute bridge") -> HINGE

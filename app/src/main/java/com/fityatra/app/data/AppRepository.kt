@@ -89,6 +89,7 @@ class AppRepository(private val db: FitYatraDatabase) {
     val categories: Flow<List<Category>> = categoryDao.getAllCategories()
     val exercises: Flow<List<Exercise>> = exerciseDao.getAllExercises()
     suspend fun exerciseById(id: Long) = exerciseDao.getExerciseById(id)
+    suspend fun exerciseByName(name: String) = exerciseDao.findByName(name)
     suspend fun addExercise(name: String, categoryId: Long, description: String) =
         exerciseDao.insertExercise(Exercise(name = name.trim(), categoryId = categoryId, description = description.trim(), isBuiltin = false))
     suspend fun addCategory(name: String) = categoryDao.insertCategory(Category(name = name.trim()))
@@ -165,6 +166,7 @@ class AppRepository(private val db: FitYatraDatabase) {
     val completedSets = setDao.observeCompletedSetsWithContext()
     fun completedBetween(start: Date, end: Date) = sessionDao.getCompletedBetween(start, end)
     fun setsForSession(id: Long) = setDao.observeSetsBySession(id)
+    suspend fun completedSetsSince(since: Date) = setDao.getCompletedSetsSince(since)
     suspend fun sessionById(id: Long) = sessionDao.getSessionById(id)
     suspend fun inProgressSession() = sessionDao.getInProgressSession()
 

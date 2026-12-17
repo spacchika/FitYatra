@@ -97,6 +97,20 @@ object PrefilledData {
         Exercise(62, "Pike Push-up", 3, "Push-up with hips high to target shoulders", true),
         Exercise(63, "Step-ups", 6, "Step onto a box or bench", true),
         Exercise(64, "Face Pull", 3, "Cable or band face pull", true),
-        Exercise(65, "Side Plank", 7, "Side plank hold", true)
+        Exercise(65, "Side Plank", 7, "Side plank hold", true),
+        // Added for aesthetic mode add-ons
+        Exercise(66, "Low-to-High Cable Fly", 1, "Cable fly from hip height up to chin height; upper chest", true),
+        Exercise(67, "Decline Bench Press", 1, "Barbell press on a decline bench; lower chest", true),
+        Exercise(68, "High-to-Low Cable Fly", 1, "Cable fly from above the head down to the hips; lower chest", true),
+        Exercise(69, "Decline Push-ups", 1, "Push-ups with feet raised; upper chest", true),
+        Exercise(70, "Incline Push-ups", 1, "Push-ups with hands raised on a bench; lower chest", true),
+        Exercise(71, "Cable Lateral Raise", 3, "Single-arm cable lateral raise; side delts", true),
+        Exercise(72, "Reverse Pec Deck", 3, "Rear delt fly on the pec deck machine", true),
+        Exercise(73, "Band Pull-Apart", 3, "Pull a resistance band apart at chest height; rear delts", true),
+        Exercise(74, "Straight-Arm Pulldown", 2, "Cable pulldown with straight arms; lats", true),
+        Exercise(75, "Hanging Leg Raise", 7, "Hang from a bar and raise the legs", true),
+        Exercise(76, "Cable Crunch", 7, "Kneeling cable crunch", true),
+        Exercise(77, "Reverse Crunch", 7, "Lying reverse crunch, hips off the floor", true),
+        Exercise(78, "Seated Calf Raise", 6, "Seated calf raise machine; lower calf", true)
     )
 }

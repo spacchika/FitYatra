@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower. Aesthetic mode photos never leave the phone. -->
+<full-backup-content>
+    <exclude domain="file" path="physique/" />
+    <exclude domain="sharedpref" path="physique.xml" />
+</full-backup-content>

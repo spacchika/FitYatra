@@ -31,6 +31,8 @@
     <application
         android:name=".FitYatraApp"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="FitYatra"
         android:supportsRtl="true"
