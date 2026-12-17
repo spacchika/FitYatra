@@ -38,6 +38,8 @@ class AppRepository(private val db: FitYatraDatabase) {
     private val insightDao = db.coachInsightDao()
     private val bodyDao = db.bodyMetricDao()
     private val readinessDao = db.dailyReadinessDao()
+    private val foodDao = db.foodEntryDao()
+    private val waterDao = db.waterEntryDao()
 
     val database get() = db
 
@@ -316,6 +318,30 @@ class AppRepository(private val db: FitYatraDatabase) {
     val bodyMetrics: Flow<List<BodyMetric>> = bodyDao.observeAll()
     suspend fun saveBodyMetric(m: BodyMetric) = bodyDao.insert(m)
     suspend fun deleteBodyMetric(m: BodyMetric) = bodyDao.delete(m)
+
+    // ---------- Nutrition (calories and water) ----------
+
+    fun foodFor(day: LocalDate): Flow<List<FoodEntry>> = foodDao.observeForDay(day.toEpochDay())
+    fun waterFor(day: LocalDate): Flow<List<WaterEntry>> = waterDao.observeForDay(day.toEpochDay())
+    /** Calories per day for the 7 days ending on [end], oldest first, with 0 for days without entries. */
+    fun weeklyCalories(end: LocalDate): Flow<List<Pair<LocalDate, Int>>> =
+        foodDao.observeDailyTotals(end.minusDays(6).toEpochDay(), end.toEpochDay()).map { week(end, it) }
+    fun weeklyWater(end: LocalDate): Flow<List<Pair<LocalDate, Int>>> =
+        waterDao.observeDailyTotals(end.minusDays(6).toEpochDay(), end.toEpochDay()).map { week(end, it) }
+    private fun week(end: LocalDate, totals: List<com.fityatra.app.data.dao.DayTotal>): List<Pair<LocalDate, Int>> {
+        val byDay = totals.associate { it.epochDay to it.total }
+        return (6 downTo 0).map { end.minusDays(it.toLong()) }.map { it to (byDay[it.toEpochDay()] ?: 0) }
+    }
+    /** Distinct foods logged recently (newest first), for one-tap re-logging. */
+    val recentFoods: Flow<List<FoodEntry>> = foodDao.observeRecent(200).map { list ->
+        list.distinctBy { it.name.trim().lowercase() to it.calories }.take(12)
+    }
+    suspend fun addFood(day: LocalDate, name: String, calories: Int, proteinG: Double?, meal: String): Long =
+        foodDao.insert(FoodEntry(epochDay = day.toEpochDay(), loggedAt = Date(), name = name.trim(), calories = calories, proteinG = proteinG, meal = meal))
+    suspend fun updateFood(e: FoodEntry) = foodDao.update(e)
+    suspend fun deleteFood(e: FoodEntry) = foodDao.delete(e)
+    suspend fun addWater(day: LocalDate, ml: Int): Long = waterDao.insert(WaterEntry(epochDay = day.toEpochDay(), loggedAt = Date(), ml = ml))
+    suspend fun deleteWater(e: WaterEntry) = waterDao.delete(e)
 
     suspend fun coachData(): CoachData {
         val settings = getSettings()

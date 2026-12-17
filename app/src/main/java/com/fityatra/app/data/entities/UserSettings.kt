@@ -30,5 +30,8 @@ data class UserSettings(
     val aiModel: String = "claude-opus-5-5",
     val aiEnabled: Boolean = true,
     // Form camera
-    val saveFormRecordings: Boolean = false
+    val saveFormRecordings: Boolean = false,
+    // Nutrition: 0 means "use the suggested goal from the profile" (see Nutrition)
+    val calorieGoal: Int = 0,
+    val waterGoalMl: Int = 0
 )

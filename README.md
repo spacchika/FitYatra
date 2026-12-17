@@ -9,6 +9,7 @@ FitYatra is an Android personal trainer app. It builds a training plan for you, 
 - **Workout logger**: starts the next day of your active plan, shows target sets × reps × weight from double progression, your last performance, RPE per set, a rest timer, and deload weeks.
 - **Progress**: workouts, weekly streak, volume, estimated 1RM charts per exercise, trends, body weight.
 - **Calendar**: completed, planned and deload days.
+- **Calories and water**: log food with calories, optional protein and meal, re-add recent foods in one tap, and log water with glass and bottle buttons (ml, or fl oz when you use lb). Daily goals are suggested from body weight, goal and training days, or set your own. The Today tab shows both against their goals, and the Calories & water screen has day-by-day history and a 7-day chart. Included in backups.
 - **Form camera**: on-device pose tracking (ML Kit) with rep counting, live cues, a form score and fixes for squat, lunge, hinge, push-up, overhead press, curl and plank. Optional video saving (private app storage).
 - **Posture check**: 10-second standing scan scoring shoulder tilt, hip tilt, forward head and lean, with a trend over time.
 - **AI coach**: workout analysis, next-workout recommendations, recovery advice from daily check-ins, form reviews and free-form questions. Uses Claude through the Anthropic API with your own key, stored encrypted on the phone. The provider and model can be changed in Settings; an offline rule-based coach is used when no key is set.
@@ -17,7 +18,7 @@ FitYatra is an Android personal trainer app. It builds a training plan for you, 
 
 ## Project structure
 
-- `app/src/main/java/com/fityatra/app/data` – Room database (v4), DAOs, repository, backup
+- `app/src/main/java/com/fityatra/app/data` – Room database (v5), DAOs, repository, backup
 - `.../domain` – program generator, progression, schedule, stats, readiness score and plan adjustment (pure Kotlin)
 - `.../pose` – pose maths, form analyser and CameraX/ML Kit bridge
 - `.../health` – Health Connect reader, readiness service and morning background job

@@ -23,9 +23,11 @@ import com.fityatra.app.data.entities.*
         RecoveryLog::class,
         CoachInsight::class,
         BodyMetric::class,
-        DailyReadiness::class
+        DailyReadiness::class,
+        FoodEntry::class,
+        WaterEntry::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -42,6 +44,8 @@ abstract class FitYatraDatabase : RoomDatabase() {
     abstract fun coachInsightDao(): CoachInsightDao
     abstract fun bodyMetricDao(): BodyMetricDao
     abstract fun dailyReadinessDao(): DailyReadinessDao
+    abstract fun foodEntryDao(): FoodEntryDao
+    abstract fun waterEntryDao(): WaterEntryDao
 
     companion object {
         @Volatile
@@ -70,6 +74,12 @@ abstract class FitYatraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_4_5_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         fun getDatabase(context: Context): FitYatraDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -77,7 +87,7 @@ abstract class FitYatraDatabase : RoomDatabase() {
                     FitYatraDatabase::class.java,
                     "fityatra_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                 INSTANCE = instance
                 instance
@@ -132,4 +142,14 @@ val MIGRATION_2_3_SQL = listOf<String>(
 val MIGRATION_3_4_SQL = listOf(
     "CREATE TABLE IF NOT EXISTS `daily_readiness` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, `computedAt` INTEGER NOT NULL, `score` INTEGER, `label` TEXT NOT NULL, `advice` TEXT NOT NULL, `detailsJson` TEXT NOT NULL, `adjustmentStatus` TEXT NOT NULL, `adjustmentJson` TEXT NOT NULL, `adjustmentSource` TEXT NOT NULL, `adjustmentError` TEXT NOT NULL)",
     "CREATE UNIQUE INDEX IF NOT EXISTS `index_daily_readiness_epochDay` ON `daily_readiness` (`epochDay`)"
+)
+
+/** Kept in sync with schemas/com.fityatra.app.data.FitYatraDatabase/5.json. */
+val MIGRATION_4_5_SQL = listOf(
+    "ALTER TABLE `user_settings` ADD COLUMN `calorieGoal` INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE `user_settings` ADD COLUMN `waterGoalMl` INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS `food_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, `loggedAt` INTEGER NOT NULL, `name` TEXT NOT NULL, `calories` INTEGER NOT NULL, `proteinG` REAL, `meal` TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_food_entries_epochDay` ON `food_entries` (`epochDay`)",
+    "CREATE TABLE IF NOT EXISTS `water_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, `loggedAt` INTEGER NOT NULL, `ml` INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_water_entries_epochDay` ON `water_entries` (`epochDay`)"
 )

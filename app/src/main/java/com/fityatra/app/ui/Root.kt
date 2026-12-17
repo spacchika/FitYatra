@@ -126,6 +126,7 @@ private fun AppNav(startDestination: String, greetOnOpen: Boolean = false) {
             composable("progress") { ProgressScreen(nav) }
             composable("calendar") { CalendarScreen(nav) }
             composable("settings") { SettingsScreen(nav) }
+            composable("nutrition") { NutritionScreen(nav) }
             composable("form") { FormHubScreen(nav) }
             composable(
                 "form/camera/{movement}?exerciseId={exerciseId}",
