@@ -16,7 +16,7 @@ class BackupManager(private val db: FitYatraDatabase) {
     suspend fun export(): String {
         val root = JSONObject()
         root.put("app", "FitYatra")
-        root.put("version", 4)
+        root.put("version", 5)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("categories", arr(db.categoryDao().getAllCategoriesOnce()) { JSONObject().put("id", it.id).put("name", it.name) })
         root.put("exercises", arr(db.exerciseDao().getAllExercisesOnce()) {
@@ -46,7 +46,7 @@ class BackupManager(private val db: FitYatraDatabase) {
                 .put("goal", s.goal).put("experience", s.experience).put("trainingDaysPerWeek", s.trainingDaysPerWeek).put("sessionMinutes", s.sessionMinutes)
                 .put("equipment", s.equipment).put("limitations", s.limitations).put("unitSystem", s.unitSystem).put("bodyWeight", s.bodyWeight)
                 .put("age", s.age).put("aiProvider", s.aiProvider).put("aiModel", s.aiModel).put("aiEnabled", s.aiEnabled)
-                .put("saveFormRecordings", s.saveFormRecordings))
+                .put("saveFormRecordings", s.saveFormRecordings).put("calorieGoal", s.calorieGoal).put("waterGoalMl", s.waterGoalMl))
         }
         root.put("formAnalyses", arr(db.formAnalysisDao().getAllOnce()) {
             JSONObject().put("id", it.id).put("movement", it.movement).putOpt("exerciseId", it.exerciseId).put("recordedAt", it.recordedAt.time)
@@ -67,6 +67,13 @@ class BackupManager(private val db: FitYatraDatabase) {
             JSONObject().put("id", it.id).put("epochDay", it.epochDay).put("computedAt", it.computedAt.time).putOpt("score", it.score)
                 .put("label", it.label).put("advice", it.advice).put("detailsJson", it.detailsJson).put("adjustmentStatus", it.adjustmentStatus)
                 .put("adjustmentJson", it.adjustmentJson).put("adjustmentSource", it.adjustmentSource).put("adjustmentError", it.adjustmentError)
+        })
+        root.put("foodEntries", arr(db.foodEntryDao().getAllOnce()) {
+            JSONObject().put("id", it.id).put("epochDay", it.epochDay).put("loggedAt", it.loggedAt.time).put("name", it.name)
+                .put("calories", it.calories).putOpt("proteinG", it.proteinG).put("meal", it.meal)
+        })
+        root.put("waterEntries", arr(db.waterEntryDao().getAllOnce()) {
+            JSONObject().put("id", it.id).put("epochDay", it.epochDay).put("loggedAt", it.loggedAt.time).put("ml", it.ml)
         })
         return root.toString(2)
     }
@@ -110,7 +117,8 @@ class BackupManager(private val db: FitYatraDatabase) {
                     equipment = s.optString("equipment", d.equipment), limitations = s.optString("limitations"), unitSystem = s.optString("unitSystem", "kg"),
                     bodyWeight = s.optDouble("bodyWeight", 0.0), age = s.optInt("age"), aiProvider = s.optString("aiProvider", d.aiProvider),
                     aiModel = s.optString("aiModel", d.aiModel), aiEnabled = s.optBoolean("aiEnabled", true),
-                    saveFormRecordings = s.optBoolean("saveFormRecordings", false)
+                    saveFormRecordings = s.optBoolean("saveFormRecordings", false),
+                    calorieGoal = s.optInt("calorieGoal", 0), waterGoalMl = s.optInt("waterGoalMl", 0)
                 ))
             } ?: db.userSettingsDao().save(UserSettings(onboardingComplete = true))
             db.formAnalysisDao().insertAll(list(root, "formAnalyses") {
@@ -133,6 +141,13 @@ class BackupManager(private val db: FitYatraDatabase) {
                     if (it.has("score") && !it.isNull("score")) it.getInt("score") else null, it.optString("label"), it.optString("advice"),
                     it.optString("detailsJson", "{}"), it.optString("adjustmentStatus", AdjustmentStatus.NONE), it.optString("adjustmentJson"),
                     it.optString("adjustmentSource"), it.optString("adjustmentError"))
+            })
+            db.foodEntryDao().insertAll(list(root, "foodEntries") {
+                FoodEntry(it.getLong("id"), it.getLong("epochDay"), Date(it.getLong("loggedAt")), it.getString("name"), it.getInt("calories"),
+                    if (it.has("proteinG") && !it.isNull("proteinG")) it.getDouble("proteinG") else null, it.optString("meal", "SNACK"))
+            })
+            db.waterEntryDao().insertAll(list(root, "waterEntries") {
+                WaterEntry(it.getLong("id"), it.getLong("epochDay"), Date(it.getLong("loggedAt")), it.getInt("ml"))
             })
         }
     }

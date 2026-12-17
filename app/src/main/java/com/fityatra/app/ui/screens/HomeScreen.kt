@@ -108,6 +108,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun saveCheckIn(log: RecoveryLog) = viewModelScope.launch { repo.saveRecovery(log) }
+
+    val caloriesToday = day.flatMapLatest { repo.foodFor(it) }.map { l -> l.sumOf { it.calories } }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val waterToday = day.flatMapLatest { repo.waterFor(it) }.map { l -> l.sumOf { it.ml } }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    fun addWater(ml: Int) = viewModelScope.launch { repo.addWater(LocalDate.now(), ml) }
 }
 
 @Composable
@@ -118,6 +122,8 @@ fun HomeScreen(nav: NavHostController) {
     val insights by vm.insights.collectAsStateWithLifecycle()
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val readiness by vm.readiness.collectAsStateWithLifecycle()
+    val caloriesToday by vm.caloriesToday.collectAsStateWithLifecycle()
+    val waterToday by vm.waterToday.collectAsStateWithLifecycle()
     val connectHealth = rememberHealthConnectRequest { vm.refreshReadiness() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshReadiness() }
     var showCheckIn by remember { mutableStateOf(false) }
@@ -168,6 +174,9 @@ fun HomeScreen(nav: NavHostController) {
                     onConnect = connectHealth, onRecalculate = { vm.refreshReadiness(force = true) },
                     onAccept = vm::acceptAdjustment, onDismiss = vm::dismissAdjustment, onUndo = vm::undoAdjustment, onAskAi = vm::askAi
                 )
+            }
+            item {
+                FuelCard(settings, caloriesToday, waterToday, onOpen = { nav.navigate("nutrition") }, onAddWater = vm::addWater)
             }
             item {
                 SectionCard("Daily check-in", action = { TextButton(onClick = { showCheckIn = true }) { Text(if (todayLog == null) "Check in" else "Update") } }) {
@@ -232,5 +241,25 @@ fun HomeScreen(nav: NavHostController) {
             },
             confirmButton = { TextButton(onClick = { showDayPicker = false }) { Text("Cancel") } }
         )
+    }
+}
+
+/** Today's calories and water at a glance, with a one-tap glass of water. */
+@Composable
+private fun FuelCard(settings: UserSettings, calories: Int, waterMl: Int, onOpen: () -> Unit, onAddWater: (Int) -> Unit) {
+    val unit = settings.unitSystem
+    val calorieGoal = Nutrition.calorieGoal(settings)
+    val waterGoal = Nutrition.waterGoalMl(settings)
+    val glass = Nutrition.quickAddsMl(unit).first()
+    SectionCard("Calories & water", action = { TextButton(onClick = onOpen) { Text("Log food") } }) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row { Text("Calories", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) }
+            GoalBar(calories.toFloat() / calorieGoal, if (calories > calorieGoal) androidx.compose.ui.graphics.Color(0xFFF76707) else MaterialTheme.colorScheme.primary)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row { Text("Water", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Text("${Nutrition.formatWater(waterMl, unit)} / ${Nutrition.formatWater(waterGoal, unit)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) }
+            GoalBar(waterMl.toFloat() / waterGoal, WaterBlue)
+        }
+        FilledTonalButton(onClick = { onAddWater(glass) }) { Text("+ ${Nutrition.formatWater(glass, unit)} water") }
     }
 }
