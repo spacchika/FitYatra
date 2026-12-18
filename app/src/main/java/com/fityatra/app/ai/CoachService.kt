@@ -29,13 +29,14 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         symbols like ** or #. Keep it under 300 words unless asked for more.
     """.trimIndent()
 
-    fun hasAi(providerId: String): Boolean = keys.get(providerId) != null
+    fun hasAi(providerId: String): Boolean = AiProviders.byId(providerId).isConfigured(keys.connection(providerId))
 
     suspend fun run(type: InsightType, question: String? = null, formAnalysis: FormAnalysis? = null): CoachInsight {
         val data = repo.coachData()
         val settings = data.settings
         val provider = AiProviders.byId(settings.aiProvider)
-        val key = keys.get(provider.id)
+        val connection = keys.connection(provider.id)
+        val configured = provider.isConfigured(connection)
 
         val offline: () -> String = {
             when (type) {
@@ -43,16 +44,16 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
                 InsightType.RECOMMENDATION -> RuleBasedCoach.recommendation(data)
                 InsightType.RECOVERY -> RuleBasedCoach.recovery(data)
                 InsightType.FORM -> formAnalysis?.let { RuleBasedCoach.formReview(it, data.formAnalyses) } ?: "No form result selected."
-                InsightType.QUESTION -> "Add an AI key in Settings to ask the coach questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
+                InsightType.QUESTION -> "Set up the AI coach in Settings to ask questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
             }
         }
 
         var source = "rules"
-        val content: String = if (settings.aiEnabled && key != null) {
+        val content: String = if (settings.aiEnabled && configured) {
             try {
                 val response = provider.complete(
                     AiRequest(model = settings.aiModel, system = system, prompt = prompt(type, data, question, formAnalysis)),
-                    key
+                    connection
                 )
                 source = response.model
                 response.text + if (response.truncated) "\n\n(Reply was cut short.)" else ""
@@ -87,10 +88,11 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         val data = repo.coachData()
         val settings = data.settings
         val provider = AiProviders.byId(settings.aiProvider)
-        val key = keys.get(provider.id)
+        val connection = keys.connection(provider.id)
+        val configured = provider.isConfigured(connection)
         val offline = { PlanAdjuster.rules(readiness.level, readiness.score, planId, planDay, planned, settings.unitSystem) }
-        if (!settings.aiEnabled || key == null) {
-            return AdjustmentSuggestion(offline(), "rules", if (key == null) "No AI key set" else "AI coach is turned off")
+        if (!settings.aiEnabled || !configured) {
+            return AdjustmentSuggestion(offline(), "rules", if (!configured) "AI coach is not set up" else "AI coach is turned off")
         }
         val prompt = buildString {
             append(CoachContext.render(data))
@@ -114,7 +116,7 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         return try {
             val response = provider.complete(
                 AiRequest(model = settings.aiModel, system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only.", prompt = prompt, maxTokens = 2000),
-                key
+                connection
             )
             if (response.refused) return AdjustmentSuggestion(offline(), "rules", response.text)
             val parsed = PlanAdjuster.parseAi(response.text, planId, planDay, planned, settings.unitSystem)

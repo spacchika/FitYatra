@@ -29,7 +29,8 @@ class AnthropicProvider : AiProvider {
     )
     private val fallbackModels = setOf("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
 
-    override suspend fun complete(request: AiRequest, apiKey: String): AiResponse = withContext(Dispatchers.IO) {
+    override suspend fun complete(request: AiRequest, connection: AiConnection): AiResponse = withContext(Dispatchers.IO) {
+        val apiKey = connection.apiKey ?: throw AiException("Add an API key in Settings.")
         val client = AnthropicOkHttpClient.builder()
             .apiKey(apiKey)
             .timeout(Duration.ofMinutes(3))

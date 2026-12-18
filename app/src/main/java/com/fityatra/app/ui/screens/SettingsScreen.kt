@@ -21,6 +21,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import com.fityatra.app.AppContainer
 import com.fityatra.app.ai.AiException
+import com.fityatra.app.ai.AiModelOption
 import com.fityatra.app.ai.AiProviders
 import com.fityatra.app.ai.AiRequest
 import com.fityatra.app.data.entities.UserSettings
@@ -44,17 +45,53 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun changeUnit(to: String) = viewModelScope.launch {
         if (repo.changeWeightUnit(to)) message = "All weights converted to $to"
     }
+    /** Bumped on every key or address change so the screen re-reads the encrypted store. */
+    var connectionVersion by mutableStateOf(0)
+        private set
+    /** Model ids the self-hosted server reported, keyed by provider id. */
+    var serverModels by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
+    var loadingModels by mutableStateOf(false)
+        private set
+
     fun hasKey(provider: String) = c.apiKeys.get(provider) != null
-    fun setKey(provider: String, key: String?) { c.apiKeys.set(provider, key); message = if (key.isNullOrBlank()) "API key removed" else "API key saved" }
+    fun setKey(provider: String, key: String?) { c.apiKeys.set(provider, key); connectionVersion++; message = if (key.isNullOrBlank()) "API key removed" else "API key saved" }
+    fun baseUrl(provider: String) = c.apiKeys.baseUrl(provider)
+    fun setBaseUrl(provider: String, url: String?) {
+        val clean = url?.trim()?.takeIf { it.isNotBlank() }?.let { com.fityatra.app.ai.OpenAiCompatibleProvider.normalizeBaseUrl(it) }
+        c.apiKeys.setBaseUrl(provider, clean); connectionVersion++
+        message = if (clean == null) "Server address removed" else "Server address saved: $clean"
+        if (clean != null) loadModels()
+    }
+
+    fun loadModels(provider: com.fityatra.app.ai.AiProvider = AiProviders.byId(settings.value.aiProvider)) {
+        loadingModels = true
+        viewModelScope.launch {
+            try {
+                val models = provider.listModels(c.apiKeys.connection(provider.id))
+                serverModels = serverModels + (provider.id to models)
+                // Pick the server's model when the saved one belongs to another provider.
+                if (models.isNotEmpty() && settings.value.aiModel !in models) save(settings.value.copy(aiProvider = provider.id, aiModel = models.first()))
+                message = if (models.isEmpty()) "Server is reachable but listed no models. Type the model name below." else "Found ${models.size} model(s) on your server"
+            } catch (e: AiException) { message = e.message } finally { loadingModels = false }
+        }
+    }
+
+    fun switchProvider(p: com.fityatra.app.ai.AiProvider) {
+        val s = settings.value
+        save(s.copy(aiProvider = p.id, aiModel = p.suggestedModels.firstOrNull()?.id ?: serverModels[p.id]?.firstOrNull() ?: s.aiModel))
+        if (p.needsBaseUrl && c.apiKeys.baseUrl(p.id) != null && serverModels[p.id] == null) loadModels(p)
+    }
 
     fun testAi() {
         val s = settings.value
         val provider = AiProviders.byId(s.aiProvider)
-        val key = c.apiKeys.get(provider.id) ?: run { message = "Add an API key first"; return }
+        val connection = c.apiKeys.connection(provider.id)
+        if (!provider.isConfigured(connection)) { message = if (provider.needsBaseUrl) "Add your server address first" else "Add an API key first"; return }
         testing = true
         viewModelScope.launch {
             message = try {
-                val r = provider.complete(AiRequest(s.aiModel, "Reply with one short sentence.", "Say hello to a FitYatra user.", 200), key)
+                val r = provider.complete(AiRequest(s.aiModel, "Reply with one short sentence.", "Say hello to a FitYatra user.", 200), connection)
                 "Connected to ${r.model}: ${r.text.take(80)}"
             } catch (e: AiException) { e.message } finally { testing = false }
         }
@@ -145,21 +182,38 @@ fun SettingsScreen(nav: NavHostController) {
                 }
                 Label("Provider")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AiProviders.all.forEach { p -> FilterChip(s.aiProvider == p.id, { vm.save(s.copy(aiProvider = p.id)) }, { Text(p.displayName) }) }
+                    AiProviders.all.forEach { p -> FilterChip(s.aiProvider == p.id, { if (s.aiProvider != p.id) vm.switchProvider(p) }, { Text(p.displayName) }) }
+                }
+                if (provider.needsBaseUrl) {
+                    val savedUrl = remember(provider.id, vm.connectionVersion) { vm.baseUrl(provider.id) }
+                    var urlText by remember(provider.id, vm.connectionVersion) { mutableStateOf(savedUrl.orEmpty()) }
+                    Text(provider.apiKeyHelp, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(urlText, { urlText = it }, label = { Text("Server address") }, placeholder = { Text("http://192.168.1.50:8000/v1") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                    if (urlText.trim().startsWith("http://", ignoreCase = true) && !isPrivateAddress(urlText)) {
+                        Text("This address is not encrypted (http) and looks public. Your training data would be sent in plain text; use https for servers reached over the internet.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.setBaseUrl(provider.id, urlText) }, enabled = urlText.isNotBlank() && urlText.trim() != savedUrl) { Text("Save address") }
+                        OutlinedButton(onClick = { vm.loadModels() }, enabled = savedUrl != null && !vm.loadingModels) { Text(if (vm.loadingModels) "Loading…" else "Load models") }
+                    }
                 }
                 Label("Model")
-                provider.suggestedModels.forEach { m ->
+                val options = provider.suggestedModels + vm.serverModels[provider.id].orEmpty().map { AiModelOption(it, it) }
+                options.forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(s.aiModel == m.id, { vm.save(s.copy(aiModel = m.id)) })
                         Text(m.label)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(customModel, { customModel = it }, label = { Text("Or any model id") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(customModel, { customModel = it }, label = { Text(if (options.isEmpty()) "Model name" else "Or any model id") }, singleLine = true, modifier = Modifier.weight(1f))
                     TextButton(onClick = { if (customModel.isNotBlank()) vm.save(s.copy(aiModel = customModel.trim())) }) { Text("Use") }
                 }
-                Text(provider.apiKeyHelp, style = MaterialTheme.typography.bodySmall)
-                Text(if (vm.hasKey(provider.id)) "API key: saved" else "API key: not set", style = MaterialTheme.typography.labelLarge)
+                if (!provider.needsBaseUrl) Text(provider.apiKeyHelp, style = MaterialTheme.typography.bodySmall)
+                val keyLabel = if (provider.requiresApiKey) "API key" else "API key (optional)"
+                Text("$keyLabel: " + if (remember(provider.id, vm.connectionVersion) { vm.hasKey(provider.id) }) "saved" else "not set", style = MaterialTheme.typography.labelLarge)
                 OutlinedTextField(keyText, { keyText = it }, label = { Text("Paste API key") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,3 +258,13 @@ fun SettingsScreen(nav: NavHostController) {
 
 @Composable
 private fun Label(t: String) = Text(t, style = MaterialTheme.typography.labelLarge)
+
+/** True for localhost, private LAN ranges, link-local, Tailscale/CGNAT and .local/.lan/.internal names, where plain http stays on a private network. */
+internal fun isPrivateAddress(url: String): Boolean {
+    val host = url.trim().substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+    if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".internal") || host.endsWith(".home.arpa") || host.endsWith(".ts.net")) return true
+    val p = host.split('.').mapNotNull { it.toIntOrNull() }
+    if (p.size != 4) return false
+    return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31) ||
+        (p[0] == 169 && p[1] == 254) || (p[0] == 100 && p[1] in 64..127)
+}

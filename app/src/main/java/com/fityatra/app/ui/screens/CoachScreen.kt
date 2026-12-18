@@ -45,7 +45,7 @@ class CoachViewModel(private val c: AppContainer) : ViewModel() {
         private set
     var expandedId by mutableStateOf<Long?>(null)
 
-    fun hasKey(providerId: String) = c.apiKeys.get(providerId) != null
+    fun hasKey(providerId: String) = c.coach.hasAi(providerId)
 
     fun run(type: InsightType, question: String? = null) {
         if (running != null) return
@@ -90,8 +90,8 @@ fun CoachScreen(nav: NavHostController, autoRun: String? = null) {
                         Column(Modifier.weight(1f)) {
                             Text(if (aiOn) "Using ${provider.suggestedModels.firstOrNull { it.id == settings.aiModel }?.label ?: settings.aiModel}" else "Offline coach",
                                 fontWeight = FontWeight.Bold)
-                            Text(if (aiOn) "Your training summary is sent to ${provider.displayName} for each request. Videos never leave the phone."
-                                else "Add an API key in Settings for AI analysis. The offline coach uses built-in rules.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (aiOn) "Your training summary is sent to ${if (provider.needsBaseUrl) "your AI server" else provider.displayName} for each request. Videos never leave the phone."
+                                else "Set up an AI model in Settings for AI analysis. The offline coach uses built-in rules.", style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { nav.navigate("settings") }) { Text("Settings") }
                     }
