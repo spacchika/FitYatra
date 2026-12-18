@@ -52,6 +52,7 @@ object Routes {
     fun workout(id: Long) = "workout/$id"
     fun preview(day: Int) = "preview/$day"
     fun plan(id: Long) = "plan/$id"
+    fun exercise(id: Long) = "exercise/$id"
     fun formCamera(movement: String, exerciseId: Long? = null) = "form/camera/$movement?exerciseId=${exerciseId ?: -1}"
     fun formResult(id: Long) = "form/result/$id"
 }
@@ -115,6 +116,9 @@ private fun AppNav(startDestination: String, greetOnOpen: Boolean = false) {
                 PlanDetailScreen(nav, it.arguments!!.getLong("id"))
             }
             composable("library") { ExerciseLibraryScreen(nav) }
+            composable("exercise/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
+                ExerciseDetailScreen(nav, it.arguments!!.getLong("id"))
+            }
             composable("workout/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
                 WorkoutScreen(nav, it.arguments!!.getLong("id"))
             }

@@ -81,7 +81,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         message = try {
             val json = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } ?: error("Could not read file")
             withContext(Dispatchers.IO) { c.backup.import(json) }
-            repo.ensureSeedData()
+            repo.ensureSeedData(forceLibrary = true)
             "Backup restored"
         } catch (e: Exception) { "Import failed: ${e.message}" }
     }

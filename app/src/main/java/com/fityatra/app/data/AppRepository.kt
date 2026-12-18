@@ -4,7 +4,9 @@ import androidx.room.withTransaction
 import com.fityatra.app.ai.CoachData
 import com.fityatra.app.data.entities.*
 import com.fityatra.app.domain.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import java.io.File
 import java.time.LocalDate
@@ -25,7 +27,7 @@ data class WorkoutItem(
 )
 
 /** Single entry point for all app data. */
-class AppRepository(private val db: FitYatraDatabase) {
+class AppRepository(private val db: FitYatraDatabase, private val library: ExerciseLibrarySource? = null) {
     private val categoryDao = db.categoryDao()
     private val exerciseDao = db.exerciseDao()
     private val planDao = db.workoutPlanDao()
@@ -45,17 +47,43 @@ class AppRepository(private val db: FitYatraDatabase) {
 
     // ---------- Setup ----------
 
-    suspend fun ensureSeedData() {
-        categoryDao.insertCategories(PrefilledData.categories)
+    /** @param forceLibrary write the bundled exercise library again (after a backup restore, for example). */
+    suspend fun ensureSeedData(forceLibrary: Boolean = false) {
+        val haveCategories = categoryDao.getAllCategoriesOnce().map { it.name.lowercase() }.toSet()
+        for (c in PrefilledData.categories) {
+            if (c.name.lowercase() in haveCategories) continue
+            // Keep the built-in id when it is free (a custom category may already use it).
+            if (categoryDao.insertCategory(c) == -1L) categoryDao.insertCategory(c.copy(id = 0))
+        }
         for (e in PrefilledData.exercises) {
             if (exerciseDao.findByName(e.name) != null) continue
             // Keep the built-in id when it is free; otherwise let SQLite pick one.
             if (exerciseDao.insertExercise(e) == -1L) exerciseDao.insertExercise(e.copy(id = 0))
         }
+        seedExerciseLibrary(forceLibrary)
         if (settingsDao.get() == null) {
             // Existing users (who already have plans) skip onboarding.
             val hasPlans = planDao.getAllWorkoutPlansOnce().isNotEmpty()
             settingsDao.save(UserSettings(onboardingComplete = hasPlans))
+        }
+    }
+
+    /** Adds the bundled exercise library (muscles, equipment and how-to steps) once per library version. */
+    private suspend fun seedExerciseLibrary(force: Boolean) {
+        val source = library ?: return
+        if (!force && source.seededVersion() >= ExerciseLibrary.VERSION) return
+        try {
+            val entries = withContext(Dispatchers.IO) { source.load() }
+            val categoryIds = categoryDao.getAllCategoriesOnce().associate { it.name to it.id }
+            val plan = LibrarySeeder.plan(entries, exerciseDao.getAllExercisesOnce(), categoryIds)
+            db.withTransaction {
+                if (plan.updates.isNotEmpty()) exerciseDao.updateExercises(plan.updates)
+                if (plan.inserts.isNotEmpty()) exerciseDao.insertExercises(plan.inserts)
+            }
+            source.markSeeded(ExerciseLibrary.VERSION)
+        } catch (e: Exception) {
+            // Never block app start on the library; it is retried on the next launch.
+            android.util.Log.w("FitYatra", "Exercise library seed failed", e)
         }
     }
 

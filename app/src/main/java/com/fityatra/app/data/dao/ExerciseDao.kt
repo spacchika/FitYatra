@@ -30,6 +30,9 @@ interface ExerciseDao {
     @Update
     suspend fun updateExercise(exercise: Exercise)
 
+    @Update
+    suspend fun updateExercises(exercises: List<Exercise>)
+
     @Delete
     suspend fun deleteExercise(exercise: Exercise)
 }

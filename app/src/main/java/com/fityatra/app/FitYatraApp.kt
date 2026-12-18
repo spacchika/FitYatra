@@ -4,6 +4,7 @@ import android.app.Application
 import com.fityatra.app.ai.ApiKeyStore
 import com.fityatra.app.ai.CoachService
 import com.fityatra.app.data.AppRepository
+import com.fityatra.app.data.AssetExerciseLibrary
 import com.fityatra.app.data.BackupManager
 import com.fityatra.app.data.FitYatraDatabase
 import com.fityatra.app.health.HealthConnectManager
@@ -13,7 +14,7 @@ import com.fityatra.app.health.ReadinessWorker
 /** Holds app-wide singletons (simple manual dependency injection). */
 class AppContainer(app: Application) {
     val database = FitYatraDatabase.getDatabase(app)
-    val repository = AppRepository(database)
+    val repository = AppRepository(database, AssetExerciseLibrary(app))
     val apiKeys = ApiKeyStore(app)
     val coach = CoachService(repository, apiKeys)
     val backup = BackupManager(database)

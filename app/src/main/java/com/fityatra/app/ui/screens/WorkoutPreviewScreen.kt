@@ -144,7 +144,12 @@ fun WorkoutPreviewScreen(nav: NavHostController, day: Int) {
 
 @Composable
 private fun PreviewExerciseCard(item: WorkoutItem, unit: String) {
-    SectionCard(item.exercise.name) {
+    var howTo by remember(item.exercise.id) { mutableStateOf(false) }
+    if (howTo) ExerciseHowToDialog(item.exercise) { howTo = false }
+    SectionCard(item.exercise.name, action = { TextButton(onClick = { howTo = true }) { Text("How to") } }) {
+        item.exercise.primaryMuscles.takeIf { it.isNotBlank() }?.let {
+            Text("Targets: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val rest = item.planExercise?.restSeconds
         Text("Target: ${item.targetText(unit)}" + if (rest != null && rest > 0) " · rest ${rest}s" else "", fontWeight = FontWeight.Medium)
         item.suggestion?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }

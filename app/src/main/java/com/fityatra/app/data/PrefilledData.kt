@@ -13,7 +13,9 @@ object PrefilledData {
         Category(5, "Triceps"),
         Category(6, "Legs"),
         Category(7, "Core"),
-        Category(8, "Cardio")
+        Category(8, "Cardio"),
+        Category(9, "Forearms"),
+        Category(10, "Stretching")
     )
     
     val exercises = listOf(

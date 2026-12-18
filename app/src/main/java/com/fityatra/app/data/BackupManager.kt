@@ -21,6 +21,9 @@ class BackupManager(private val db: FitYatraDatabase) {
         root.put("categories", arr(db.categoryDao().getAllCategoriesOnce()) { JSONObject().put("id", it.id).put("name", it.name) })
         root.put("exercises", arr(db.exerciseDao().getAllExercisesOnce()) {
             JSONObject().put("id", it.id).put("name", it.name).put("categoryId", it.categoryId).put("description", it.description).put("isBuiltin", it.isBuiltin)
+                .put("exerciseType", it.exerciseType).put("level", it.level).put("equipment", it.equipment)
+                .put("primaryMuscles", it.primaryMuscles).put("secondaryMuscles", it.secondaryMuscles)
+                .put("force", it.force).put("mechanic", it.mechanic).put("instructions", it.instructions)
         })
         root.put("plans", arr(db.workoutPlanDao().getAllWorkoutPlansOnce()) {
             JSONObject().put("id", it.id).put("name", it.name).put("description", it.description).put("daysPerWeek", it.daysPerWeek)
@@ -86,7 +89,12 @@ class BackupManager(private val db: FitYatraDatabase) {
         db.withTransaction {
             db.categoryDao().insertCategories(list(root, "categories") { Category(it.getLong("id"), it.getString("name")) })
             db.exerciseDao().insertExercises(list(root, "exercises") {
-                Exercise(it.getLong("id"), it.getString("name"), it.getLong("categoryId"), it.optString("description"), it.optBoolean("isBuiltin"))
+                Exercise(
+                    it.getLong("id"), it.getString("name"), it.getLong("categoryId"), it.optString("description"), it.optBoolean("isBuiltin"),
+                    exerciseType = it.optString("exerciseType"), level = it.optString("level"), equipment = it.optString("equipment"),
+                    primaryMuscles = it.optString("primaryMuscles"), secondaryMuscles = it.optString("secondaryMuscles"),
+                    force = it.optString("force"), mechanic = it.optString("mechanic"), instructions = it.optString("instructions")
+                )
             })
             db.workoutPlanDao().insertAll(list(root, "plans") {
                 WorkoutPlan(it.getLong("id"), it.getString("name"), it.optString("description"), it.getInt("daysPerWeek"),

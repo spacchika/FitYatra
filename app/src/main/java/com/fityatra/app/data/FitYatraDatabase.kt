@@ -27,7 +27,7 @@ import com.fityatra.app.data.entities.*
         FoodEntry::class,
         WaterEntry::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -80,6 +80,12 @@ abstract class FitYatraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_5_6_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         fun getDatabase(context: Context): FitYatraDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -87,7 +93,7 @@ abstract class FitYatraDatabase : RoomDatabase() {
                     FitYatraDatabase::class.java,
                     "fityatra_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                 INSTANCE = instance
                 instance
@@ -153,3 +159,7 @@ val MIGRATION_4_5_SQL = listOf(
     "CREATE TABLE IF NOT EXISTS `water_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, `loggedAt` INTEGER NOT NULL, `ml` INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS `index_water_entries_epochDay` ON `water_entries` (`epochDay`)"
 )
+
+/** Exercise library metadata. Kept in sync with schemas/com.fityatra.app.data.FitYatraDatabase/6.json. */
+val MIGRATION_5_6_SQL = listOf("exerciseType", "level", "equipment", "primaryMuscles", "secondaryMuscles", "force", "mechanic", "instructions")
+    .map { "ALTER TABLE `exercises` ADD COLUMN `$it` TEXT NOT NULL DEFAULT ''" }

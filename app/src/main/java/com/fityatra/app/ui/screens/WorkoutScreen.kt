@@ -202,10 +202,20 @@ private fun ExerciseLogCard(
     var reps by remember(item.exercise.id) { mutableIntStateOf(logged.lastOrNull()?.reps ?: item.targetReps) }
     var rpe by remember(item.exercise.id) { mutableIntStateOf(0) }
     val done = logged.size >= item.targetSets
+    var howTo by remember(item.exercise.id) { mutableStateOf(false) }
+    if (howTo) ExerciseHowToDialog(item.exercise) { howTo = false }
     SectionCard(
         item.exercise.name + if (done) " ✓" else "",
-        action = { if (onFilm != null) TextButton(onClick = onFilm) { Text("Film form") } }
+        action = {
+            Row {
+                TextButton(onClick = { howTo = true }) { Text("How to") }
+                if (onFilm != null) TextButton(onClick = onFilm) { Text("Film form") }
+            }
+        }
     ) {
+        item.exercise.primaryMuscles.takeIf { it.isNotBlank() }?.let {
+            Text("Targets: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val target = "${item.targetSets} × ${item.targetReps}${if (timed) " s" else ""}" + if (item.suggestedWeight > 0) " @ ${fmt(item.suggestedWeight)} $unit" else ""
         Text("Target: $target", fontWeight = FontWeight.Medium)
         item.suggestion?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
@@ -241,10 +251,15 @@ fun ExercisePickerDialog(exercises: List<Exercise>, onDismiss: () -> Unit, onPic
         title = { Text("Add exercise") },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, label = { Text("Search name, muscle or equipment") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(exercises.filter { it.name.contains(query, ignoreCase = true) }) { e ->
-                        TextButton(onClick = { onPick(e) }, modifier = Modifier.fillMaxWidth()) { Text(e.name, modifier = Modifier.fillMaxWidth()) }
+                    items(exercises.filter { it.matchesQuery(query) }, key = { it.id }) { e ->
+                        TextButton(onClick = { onPick(e) }, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(e.name)
+                                e.summary().takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+                            }
+                        }
                     }
                 }
             }
