@@ -12,14 +12,12 @@ import java.net.URL
 /**
  * A self-hosted model behind the OpenAI-compatible Chat Completions API
  * (vLLM, Ollama, LM Studio, llama.cpp server, TGI, LocalAI, LiteLLM and similar).
- * The user enters the server address in Settings; the API key is optional.
+ * FitYatra uses it for the FitMonk server (see [FitMonk]).
  */
 class OpenAiCompatibleProvider : AiProvider {
     override val id = "custom"
-    override val displayName = "My server"
-    override val apiKeyHelp = "Enter your server's address, for example http://192.168.1.50:8000/v1 (vLLM), " +
-        "http://192.168.1.50:11434/v1 (Ollama) or https://ai.example.com/v1. The API key is optional; add one if your server checks it. " +
-        "Both are stored encrypted on this phone only."
+    override val displayName = "AI server"
+    override val apiKeyHelp = "The API token is created when you sign up or log in, and is stored encrypted on this phone only."
     override val suggestedModels: List<AiModelOption> = emptyList()
     override val requiresApiKey = false
     override val needsBaseUrl = true
@@ -69,9 +67,9 @@ class OpenAiCompatibleProvider : AiProvider {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
         } catch (e: SocketTimeoutException) {
-            throw AiException("Your server took too long to answer. Check it is running and not overloaded.", e)
+            throw AiException("The AI server took too long to answer. Check it is running and not overloaded.", e)
         } catch (e: IOException) {
-            throw AiException("Could not reach your server at ${hostOf(url)}: ${e.message}. Check the address, and that this phone can reach it (same Wi-Fi or VPN).", e)
+            throw AiException("Could not reach the AI server at ${hostOf(url)}. Check your internet connection. (${e.message})", e)
         } finally {
             conn.disconnect()
         }
@@ -92,10 +90,10 @@ class OpenAiCompatibleProvider : AiProvider {
 
         fun parseChatResponse(json: String, requestedModel: String): AiResponse {
             val root = try { JSONObject(json) } catch (e: Exception) {
-                throw AiException("Your server sent a reply the app could not read. Is the address the OpenAI-compatible API root (usually ending in /v1)?", e)
+                throw AiException("The AI server sent a reply the app could not read.", e)
             }
             val choice = root.optJSONArray("choices")?.optJSONObject(0)
-                ?: throw AiException("Your server's reply had no answer in it.")
+                ?: throw AiException("The AI server's reply had no answer in it.")
             val message = choice.optJSONObject("message")
             val raw = message?.optString("content").orEmpty().ifBlank { choice.optString("text") }
             val refusal = message?.optString("refusal").orEmpty()
@@ -115,7 +113,7 @@ class OpenAiCompatibleProvider : AiProvider {
             val data = JSONObject(json).optJSONArray("data") ?: JSONArray()
             (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() } }.sorted()
         } catch (e: Exception) {
-            throw AiException("Your server did not return a model list.", e)
+            throw AiException("The AI server did not return a model list.", e)
         }
 
         fun errorReason(code: Int, body: String, model: String?): String {
@@ -127,12 +125,12 @@ class OpenAiCompatibleProvider : AiProvider {
                     ?: root.optString("message").takeIf { it.isNotBlank() }
             } catch (_: Exception) { null } ?: body.take(200).trim()
             return when (code) {
-                401, 403 -> "Your server rejected the API key. Check it in Settings."
-                404 -> if (model != null) "Your server could not find model \"$model\" or the chat endpoint. Check the model name and that the address ends in /v1. ${detail.take(120)}".trim()
-                       else "Your server has no model list at this address. Check that it ends in /v1."
-                429 -> "Your server is busy (rate limited). Try again in a minute."
-                in 500..599 -> "Your server had an error ($code): ${detail.take(160)}"
-                else -> "Your server answered $code: ${detail.take(160)}"
+                401, 403 -> "The AI server did not accept your sign-in. Log in again in Settings."
+                404 -> if (model != null) "The AI server could not find model \"$model\". ${detail.take(120)}".trim()
+                       else "The AI server has no model list at this address."
+                429 -> "The AI server is busy. Try again in a minute."
+                in 500..599 -> "The AI server had an error ($code): ${detail.take(160)}"
+                else -> "The AI server answered $code: ${detail.take(160)}"
             }
         }
 

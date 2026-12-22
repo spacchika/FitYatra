@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fityatra.app.AppContainer
-import com.fityatra.app.ai.AiProviders
+import com.fityatra.app.ui.components.FitMonkAccountForm
 import com.fityatra.app.data.entities.BodyMetric
 import com.fityatra.app.domain.*
 import com.fityatra.app.ui.appViewModel
@@ -34,16 +34,15 @@ data class OnboardingState(
     val limitations: String = "",
     val unit: String = "kg",
     val bodyWeight: String = "",
-    val age: String = "",
-    val apiKey: String = "",
-    val model: String = AiProviders.all.first().suggestedModels.first().id
+    val age: String = ""
 ) {
     fun profile() = TraineeProfile(goal, experience, days, minutes, equipment, limitations)
 }
 
-class OnboardingViewModel(private val c: AppContainer) : ViewModel() {
+class OnboardingViewModel(val c: AppContainer) : ViewModel() {
     var state by mutableStateOf(OnboardingState())
     var saving by mutableStateOf(false)
+    var accountVersion by mutableIntStateOf(0)
 
     fun finish(onDone: () -> Unit) {
         if (saving) return
@@ -57,11 +56,10 @@ class OnboardingViewModel(private val c: AppContainer) : ViewModel() {
                     onboardingComplete = true, displayName = s.name.trim(), goal = s.goal.name, experience = s.experience.name,
                     trainingDaysPerWeek = s.days, sessionMinutes = s.minutes, equipment = s.equipment.name,
                     limitations = s.limitations.trim(), unitSystem = s.unit, bodyWeight = weight,
-                    age = s.age.toIntOrNull() ?: 0, aiModel = s.model, aiProvider = AiProviders.all.first().id
+                    age = s.age.toIntOrNull() ?: 0
                 )
             )
             if (weight > 0) repo.saveBodyMetric(BodyMetric(date = Date(), bodyWeight = weight))
-            if (s.apiKey.isNotBlank()) c.apiKeys.set(AiProviders.all.first().id, s.apiKey)
             repo.createPlan(ProgramGenerator.generate(s.profile()), s.goal, activate = true)
             onDone()
         }
@@ -125,14 +123,16 @@ fun OnboardingScreen(onDone: () -> Unit) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 else -> {
-                    Title("AI coach (optional)")
-                    val provider = AiProviders.all.first()
-                    Text("Paste an Anthropic API key to turn on AI analysis of your workouts, recovery and form. Without one, FitYatra uses its built-in offline coach. You can add or change this later in Settings, including pointing the coach at your own model server.")
-                    Text(provider.apiKeyHelp, style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(s.apiKey, { vm.state = s.copy(apiKey = it) }, label = { Text("API key") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                    Text("Model")
-                    provider.suggestedModels.forEach { m -> ChoiceCard(m.label, m.id, s.model == m.id) { vm.state = s.copy(model = m.id) } }
+                    Title("Create your FitYatra account")
+                    Text("Your account turns on the FitMonk AI coach, which reviews your workouts, recovery and form. Already signed up on another phone? Choose \"I have an account\" and log in.")
+                    val signedIn = remember(vm.accountVersion) { vm.c.account.user() }
+                    if (signedIn != null) {
+                        Text("Signed in as ${signedIn.email}", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                        TextButton(onClick = { vm.c.account.signOut(); vm.accountVersion++ }) { Text("Use a different account") }
+                    } else {
+                        FitMonkAccountForm(vm.c.account, s.name.trim()) { vm.accountVersion++; vm.finish(onDone) }
+                        TextButton(onClick = { vm.finish(onDone) }, enabled = !vm.saving) { Text("Skip for now and use the offline coach") }
+                    }
                     HorizontalDivider()
                     val program = remember(s.goal, s.experience, s.days, s.minutes, s.equipment) { ProgramGenerator.generate(s.profile()) }
                     Text("Your starting plan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -144,10 +144,11 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 }
             }
         }
+        val signedInNow = remember(vm.accountVersion) { vm.c.account.isSignedIn }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             if (step > 0) OutlinedButton(onClick = { step-- }) { Text("Back") } else Spacer(Modifier.width(1.dp))
             if (step < steps - 1) Button(onClick = { step++ }) { Text("Next") }
-            else Button(onClick = { vm.finish(onDone) }, enabled = !vm.saving) { Text(if (vm.saving) "Creating…" else "Create my plan") }
+            else if (signedInNow) Button(onClick = { vm.finish(onDone) }, enabled = !vm.saving) { Text(if (vm.saving) "Creating…" else "Create my plan") }
         }
     }
 }

@@ -155,7 +155,7 @@ class AssistantController(
             workoutsThisWeek = data.sessions.count { it.isCompleted && it.date.toLocalDate().let { d -> d.year == today.year && d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) == week } },
             daysPerWeek = workout?.let { repo.getActivePlan()?.daysPerWeek } ?: settings.trainingDaysPerWeek,
             existingCheckIn = existing,
-            aiAvailable = settings.aiEnabled && c.coach.hasAi(settings.aiProvider)
+            aiAvailable = settings.aiEnabled && c.coach.hasAi()
         )
     }
 

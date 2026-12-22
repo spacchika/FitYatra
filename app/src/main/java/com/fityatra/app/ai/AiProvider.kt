@@ -42,8 +42,7 @@ data class AiResponse(
 
 class AiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/** All providers the app knows about. The first one is the default offered during onboarding. */
+/** The AI backend the app uses: the FitMonk server, reached through its OpenAI-compatible API. Users can't change it. */
 object AiProviders {
-    val all: List<AiProvider> = listOf(AnthropicProvider(), OpenAiCompatibleProvider())
-    fun byId(id: String?): AiProvider = all.firstOrNull { it.id == id } ?: all.first()
+    val fitMonk: AiProvider = OpenAiCompatibleProvider()
 }

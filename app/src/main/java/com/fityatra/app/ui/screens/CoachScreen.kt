@@ -21,7 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import com.fityatra.app.AppContainer
-import com.fityatra.app.ai.AiProviders
+import com.fityatra.app.ai.FitMonk
 import com.fityatra.app.ai.InsightType
 import com.fityatra.app.data.entities.CoachInsight
 import com.fityatra.app.data.entities.RecoveryLog
@@ -45,7 +45,7 @@ class CoachViewModel(private val c: AppContainer) : ViewModel() {
         private set
     var expandedId by mutableStateOf<Long?>(null)
 
-    fun hasKey(providerId: String) = c.coach.hasAi(providerId)
+    fun hasAi() = c.coach.hasAi()
 
     fun run(type: InsightType, question: String? = null) {
         if (running != null) return
@@ -78,8 +78,7 @@ fun CoachScreen(nav: NavHostController, autoRun: String? = null) {
         if (!autoDone) autoRun?.let { t -> InsightType.entries.firstOrNull { it.name == t }?.let { vm.run(it) } }
         autoDone = true
     }
-    val provider = AiProviders.byId(settings.aiProvider)
-    val aiOn = settings.aiEnabled && vm.hasKey(provider.id)
+    val aiOn = settings.aiEnabled && vm.hasAi()
 
     Column {
         AppTopBar("AI coach", if (autoRun != null) nav else null)
@@ -88,10 +87,10 @@ fun CoachScreen(nav: NavHostController, autoRun: String? = null) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (aiOn) "Using ${provider.suggestedModels.firstOrNull { it.id == settings.aiModel }?.label ?: settings.aiModel}" else "Offline coach",
+                            Text(if (aiOn) "Using ${FitMonk.DISPLAY_NAME} AI coach" else "Offline coach",
                                 fontWeight = FontWeight.Bold)
-                            Text(if (aiOn) "Your training summary is sent to ${if (provider.needsBaseUrl) "your AI server" else provider.displayName} for each request. Videos never leave the phone."
-                                else "Set up an AI model in Settings for AI analysis. The offline coach uses built-in rules.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (aiOn) "Your training summary is sent to ${FitMonk.DISPLAY_NAME} for each request. Videos never leave the phone."
+                                else "Sign in to FitMonk in Settings for AI analysis. The offline coach uses built-in rules.", style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { nav.navigate("settings") }) { Text("Settings") }
                     }

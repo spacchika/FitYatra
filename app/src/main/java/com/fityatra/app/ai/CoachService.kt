@@ -18,7 +18,7 @@ enum class InsightType(val title: String) {
 }
 
 /** Runs coach requests through the selected AI model, falling back to the offline rules. */
-class CoachService(private val repo: AppRepository, private val keys: ApiKeyStore) {
+class CoachService(private val repo: AppRepository, private val account: FitMonkAccount) {
 
     private val system = """
         You are FitYatra Coach, an experienced strength and conditioning coach with a physiotherapy background.
@@ -29,14 +29,14 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         symbols like ** or #. Keep it under 300 words unless asked for more.
     """.trimIndent()
 
-    fun hasAi(providerId: String): Boolean = AiProviders.byId(providerId).isConfigured(keys.connection(providerId))
+    fun hasAi(): Boolean = account.isSignedIn
 
     suspend fun run(type: InsightType, question: String? = null, formAnalysis: FormAnalysis? = null): CoachInsight {
         val data = repo.coachData()
         val settings = data.settings
-        val provider = AiProviders.byId(settings.aiProvider)
-        val connection = keys.connection(provider.id)
-        val configured = provider.isConfigured(connection)
+        val provider = AiProviders.fitMonk
+        val connection = account.connection()
+        val configured = account.isSignedIn
 
         val offline: () -> String = {
             when (type) {
@@ -44,7 +44,7 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
                 InsightType.RECOMMENDATION -> RuleBasedCoach.recommendation(data)
                 InsightType.RECOVERY -> RuleBasedCoach.recovery(data)
                 InsightType.FORM -> formAnalysis?.let { RuleBasedCoach.formReview(it, data.formAnalyses) } ?: "No form result selected."
-                InsightType.QUESTION -> "Set up the AI coach in Settings to ask questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
+                InsightType.QUESTION -> "Sign in to FitMonk in Settings to ask the coach questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
             }
         }
 
@@ -52,7 +52,7 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         val content: String = if (settings.aiEnabled && configured) {
             try {
                 val response = provider.complete(
-                    AiRequest(model = settings.aiModel, system = system, prompt = prompt(type, data, question, formAnalysis)),
+                    AiRequest(model = FitMonk.MODEL, system = system, prompt = prompt(type, data, question, formAnalysis)),
                     connection
                 )
                 source = response.model
@@ -87,12 +87,12 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
     ): AdjustmentSuggestion {
         val data = repo.coachData()
         val settings = data.settings
-        val provider = AiProviders.byId(settings.aiProvider)
-        val connection = keys.connection(provider.id)
-        val configured = provider.isConfigured(connection)
+        val provider = AiProviders.fitMonk
+        val connection = account.connection()
+        val configured = account.isSignedIn
         val offline = { PlanAdjuster.rules(readiness.level, readiness.score, planId, planDay, planned, settings.unitSystem) }
         if (!settings.aiEnabled || !configured) {
-            return AdjustmentSuggestion(offline(), "rules", if (!configured) "AI coach is not set up" else "AI coach is turned off")
+            return AdjustmentSuggestion(offline(), "rules", if (!configured) "Not signed in to FitMonk" else "AI coach is turned off")
         }
         val prompt = buildString {
             append(CoachContext.render(data))
@@ -115,7 +115,7 @@ class CoachService(private val repo: AppRepository, private val keys: ApiKeyStor
         }
         return try {
             val response = provider.complete(
-                AiRequest(model = settings.aiModel, system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only.", prompt = prompt, maxTokens = 2000),
+                AiRequest(model = FitMonk.MODEL, system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only.", prompt = prompt, maxTokens = 2000),
                 connection
             )
             if (response.refused) return AdjustmentSuggestion(offline(), "rules", response.text)

@@ -7,7 +7,6 @@ import com.fityatra.app.ai.OpenAiCompatibleProvider.Companion.normalizeBaseUrl
 import com.fityatra.app.ai.OpenAiCompatibleProvider.Companion.parseChatResponse
 import com.fityatra.app.ai.OpenAiCompatibleProvider.Companion.parseModelList
 import com.fityatra.app.ai.OpenAiCompatibleProvider.Companion.stripThinking
-import com.fityatra.app.ui.screens.isPrivateAddress
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -47,13 +46,5 @@ class OpenAiCompatibleProviderTest {
         val p = OpenAiCompatibleProvider()
         assertTrue(p.isConfigured(AiConnection(null, "http://10.0.0.2:8000/v1")))
         assertFalse(p.isConfigured(AiConnection("k", null)))
-    }
-
-    @Test fun detectsPrivateAddresses() {
-        assertTrue(isPrivateAddress("http://192.168.1.50:8000/v1"))
-        assertTrue(isPrivateAddress("http://100.101.1.2:8000"))
-        assertTrue(isPrivateAddress("http://gpu-box.local:11434"))
-        assertFalse(isPrivateAddress("http://203.0.113.9:8000/v1"))
-        assertFalse(isPrivateAddress("http://ai.example.com/v1"))
     }
 }
