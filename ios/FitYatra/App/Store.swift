@@ -116,7 +116,7 @@ final class Store {
     private(set) var user: FitMonkUser? = nil
     /** The FitMonk API token AI requests carry. */
     var apiKey: String? { user == nil ? nil : account.token }
-    var aiOn: Bool { data.settings.aiEnabled && apiKey != nil }
+    var aiOn: Bool { apiKey != nil }
 
     func refreshAccount() { user = account.user() }
 
@@ -141,21 +141,13 @@ final class Store {
         guard runningInsight == nil else { return nil }
         runningInsight = type
         defer { runningInsight = nil }
-        var insight = await Coach.run(type, data: data.coachData(), question: question, form: form, apiKey: data.settings.aiEnabled ? apiKey : nil)
+        var insight = await Coach.run(type, data: data.coachData(), question: question, form: form, apiKey: apiKey)
         insight.id = data.saveInsight(insight)
         if type == .form, var f = form {
             f.aiFeedback = insight.content
             data.updateFormAnalysis(f)
         }
         return insight
-    }
-
-    func testAi() async -> String {
-        guard let key = apiKey else { return "Sign in first" }
-        do {
-            let r = try await AiProviders.fitMonk.complete(AiRequest(model: FitMonk.model, system: "Reply with one short sentence.", prompt: "Say hello to a FitYatra user.", maxTokens: 200), apiKey: key)
-            return "Connected to \(r.model): \(r.text.prefix(80))"
-        } catch { return error.localizedDescription }
     }
 
     // MARK: Readiness
@@ -186,7 +178,7 @@ final class Store {
         guard let row = todaysReadiness, row.adjustmentStatus == AdjustmentStatus.pending, !suggestingAdjustment else { return }
         suggestingAdjustment = true
         defer { suggestingAdjustment = false }
-        let updated = await AppData.suggestIfPending(data, row: row, apiKey: data.settings.aiEnabled ? apiKey : nil)
+        let updated = await AppData.suggestIfPending(data, row: row, apiKey: apiKey)
         // Keep a decision the user made while the request was running.
         if let current = todaysReadiness, current.adjustmentStatus != AdjustmentStatus.pending { return }
         data.saveReadiness(updated)

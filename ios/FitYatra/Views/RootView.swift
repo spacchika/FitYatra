@@ -147,7 +147,7 @@ struct OnboardingView: View {
             Toggle("Use Apple Health", isOn: $useHealth)
         default:
             Text("Create your FitYatra account").font(.title2.bold())
-            Text("Your account turns on the FitMonk AI coach, which reviews your workouts, recovery and form. Already signed up on another phone? Choose \"I have an account\" and log in.")
+            Text("Your account turns on the AI coach, which reviews your workouts, recovery and form. Already signed up on another phone? Choose \"I have an account\" and log in.")
             if let user = store.user {
                 Text("Signed in as \(user.email)").fontWeight(.medium).foregroundStyle(Color.accentColor)
                 Button("Use a different account") { store.signOut() }

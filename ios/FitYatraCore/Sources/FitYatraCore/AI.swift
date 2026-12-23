@@ -40,6 +40,28 @@ public protocol AiProvider: Sendable {
     func complete(_ request: AiRequest, apiKey: String) async throws -> AiResponse
 }
 
+/** Where an insight or suggestion came from. Stored values; never a model name. */
+public enum AiSource {
+    public static let ai = "ai"
+    public static let rules = "rules"
+    /** What the user sees: "AI coach" or "offline coach" (older rows may hold a model id; it is never shown). */
+    public static func label(_ source: String) -> String { source == rules || source.isEmpty ? "offline coach" : "AI coach" }
+}
+
+/** Keeps AI model names out of anything the user reads. */
+public enum AiPrivacy {
+    static let patterns = [FitMonk.model, "fitmonk", "fit monk", "open webui", "openwebui", "qwen", "llama", "deepseek", "mistral",
+                           "gemma", "claude", "anthropic", "openai", "chatgpt", "gpt-4", "gpt-5", "gemini"]
+    public static func scrub(_ text: String) -> String {
+        var t = text
+        for p in patterns {
+            t = t.replacingOccurrences(of: "\\b" + NSRegularExpression.escapedPattern(for: p) + "(?:[\\w\\-:]|\\.(?=\\w))*", with: "FitYatra Coach",
+                                       options: [.regularExpression, .caseInsensitive])
+        }
+        return t
+    }
+}
+
 /** The AI backend the app uses: the FitMonk server, reached through its OpenAI-compatible API. Users can't change it. */
 public enum AiProviders {
     public static let fitMonk: AiProvider = OpenAiCompatibleProvider()
@@ -114,9 +136,9 @@ public struct OpenAiCompatibleProvider: AiProvider {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         do { return try await transport(req) } catch let e as URLError where e.code == .timedOut {
-            throw AiError("The AI server took too long to answer. Try again in a moment.")
+            throw AiError("The AI coach took too long to answer. Try again in a moment.")
         } catch {
-            throw AiError("Could not reach the AI server at \(url.host ?? urlString). Check your internet connection. (\(error.localizedDescription))")
+            throw AiError("Could not reach the AI coach. Check your internet connection.")
         }
     }
 
@@ -166,11 +188,10 @@ public struct OpenAiCompatibleProvider: AiProvider {
             ?? nonBlank(root?["message"]) ?? String((String(data: body, encoding: .utf8) ?? "").prefix(200)).trimmingCharacters(in: .whitespacesAndNewlines)
         switch code {
         case 401, 403: return "The AI server did not accept your sign-in. Log in again in Settings."
-        case 404: return model.map { "The AI server could not find model \"\($0)\". \(detail.prefix(120))".trimmingCharacters(in: .whitespaces) }
-            ?? "The AI server has no model list at this address."
+        case 404: return "The AI coach is not available right now. Try again later."
         case 429: return "The AI server is busy. Try again in a minute."
-        case 500...599: return "The AI server had an error (\(code)): \(detail.prefix(160))"
-        default: return "The AI server answered \(code): \(detail.prefix(160))"
+        case 500...599: return AiPrivacy.scrub("The AI server had an error (\(code)): \(detail.prefix(160))")
+        default: return AiPrivacy.scrub("The AI server answered \(code): \(detail.prefix(160))")
         }
     }
 }
@@ -251,12 +272,12 @@ public struct FitMonkAccount: Sendable {
     private func finish(_ sessionToken: String, email: String, name: String) async throws -> FitMonkUser {
         let (code, data) = try await post("/api/v1/auths/api_key", nil, bearer: sessionToken)
         guard (200...299).contains(code) else {
-            let detail = String(Self.detailOf(data).prefix(120))
+            let detail = AiPrivacy.scrub(String(Self.detailOf(data).prefix(120)))
             throw AiError(code == 401 || code == 403
-                ? "Your account was created or found, but FitMonk did not allow an API token for it. \(detail)".trimmingCharacters(in: .whitespaces)
-                : "FitMonk could not create an API token (\(code)). \(detail)".trimmingCharacters(in: .whitespaces))
+                ? "Your account was created or found, but the FitYatra server did not allow an API token for it. \(detail)".trimmingCharacters(in: .whitespaces)
+                : "FitYatra could not create an API token (\(code)). \(detail)".trimmingCharacters(in: .whitespaces))
         }
-        guard let apiKey = Self.parseApiKey(data) else { throw AiError("FitMonk did not send an API token back.") }
+        guard let apiKey = Self.parseApiKey(data) else { throw AiError("FitYatra did not send an API token back.") }
         store.set(FitMonk.storeId, apiKey)
         store.setExtra(FitMonk.storeId, "email", email)
         store.setExtra(FitMonk.storeId, "name", name)
@@ -266,7 +287,7 @@ public struct FitMonkAccount: Sendable {
     private func post(_ path: String, _ body: [String: String]?, bearer: String?) async throws -> (Int, Data) {
         var trimmed = server
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
-        guard let url = URL(string: trimmed + path) else { throw AiError("FitMonk's address is not valid.") }
+        guard let url = URL(string: trimmed + path) else { throw AiError("The server address is not valid.") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.timeoutInterval = 30
@@ -275,14 +296,14 @@ public struct FitMonkAccount: Sendable {
         if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         req.httpBody = try JSONSerialization.data(withJSONObject: body ?? [String: String]())
         do { return try await transport(req) } catch let e as URLError where e.code == .timedOut {
-            throw AiError("FitMonk took too long to answer. Try again.")
+            throw AiError("FitYatra took too long to answer. Try again.")
         } catch {
-            throw AiError("Could not reach FitMonk. Check your internet connection. (\(error.localizedDescription))")
+            throw AiError("Could not reach FitYatra. Check your internet connection.")
         }
     }
 
     static func sessionToken(_ data: Data) throws -> String {
-        guard let t = nonBlank(jsonObject(data)?["token"]) else { throw AiError("FitMonk did not send a sign-in token back.") }
+        guard let t = nonBlank(jsonObject(data)?["token"]) else { throw AiError("FitYatra did not send a sign-in token back.") }
         return t
     }
 
@@ -295,10 +316,11 @@ public struct FitMonkAccount: Sendable {
     }
 
     static func authError(_ code: Int, _ detail: String, signingUp: Bool) -> String {
+        let detail = AiPrivacy.scrub(detail)
         if !signingUp && (code == 400 || code == 401) { return "Email or password is incorrect." }
-        if code == 403 { return signingUp ? "FitMonk is not accepting new sign-ups right now." : "This account is not allowed to sign in." }
+        if code == 403 { return signingUp ? "FitYatra is not accepting new sign-ups right now." : "This account is not allowed to sign in." }
         if code == 400 && !detail.isEmpty { return detail }
         if code == 429 { return "Too many attempts. Wait a minute and try again." }
-        return "FitMonk could not \(signingUp ? "create your account" : "sign you in") (\(code)). \(detail.prefix(120))".trimmingCharacters(in: .whitespaces)
+        return "FitYatra could not \(signingUp ? "create your account" : "sign you in") (\(code)). \(detail.prefix(120))".trimmingCharacters(in: .whitespaces)
     }
 }

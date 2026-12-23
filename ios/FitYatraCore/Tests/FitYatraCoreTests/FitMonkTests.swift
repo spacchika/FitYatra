@@ -147,3 +147,30 @@ final class FitMonkAccountTests: XCTestCase {
         XCTAssertNil(account.user())
     }
 }
+
+final class AiPrivacyTests: XCTestCase {
+    func testModelNamesAreNeverShown() {
+        XCTAssertEqual(AiPrivacy.scrub("I am fit-monk, built on Qwen3-32B."), "I am FitYatra Coach, built on FitYatra Coach.")
+        XCTAssertEqual(AiPrivacy.scrub("Do 3 sets of squats."), "Do 3 sets of squats.")
+        XCTAssertEqual(AiSource.label("fit-monk"), "AI coach")
+        XCTAssertEqual(AiSource.label("claude-opus-5-5"), "AI coach")
+        XCTAssertEqual(AiSource.label("rules"), "offline coach")
+        XCTAssertFalse(P.errorReason(404, Data(), model: "fit-monk").contains("fit-monk"))
+        XCTAssertFalse(P.errorReason(500, Data(#"{"detail":"Model fit-monk crashed"}"#.utf8), model: "fit-monk").contains("fit-monk"))
+    }
+    typealias P = OpenAiCompatibleProvider
+
+    func testCoachReplySourceIsGeneric() async {
+        struct Fake: AiProvider {
+            let id = "x", displayName = "x", apiKeyHelp = ""
+            let suggestedModels: [AiModelOption] = []
+            func complete(_ request: AiRequest, apiKey: String) async throws -> AiResponse {
+                AiResponse(text: "Hi, I'm fit-monk. Rest today.", model: "fit-monk", refused: false, truncated: false)
+            }
+        }
+        var d = AppData(); d.ensureSeedData()
+        let i = await Coach.run(.recovery, data: d.coachData(), apiKey: "k", provider: Fake())
+        XCTAssertEqual(i.source, "ai")
+        XCTAssertFalse(i.content.contains("fit-monk"))
+    }
+}

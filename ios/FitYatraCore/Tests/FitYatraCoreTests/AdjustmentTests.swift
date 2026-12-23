@@ -77,7 +77,7 @@ final class AdjustmentTests: XCTestCase {
         d.saveReadiness(row)
         XCTAssertEqual(row.adjustmentStatus, AdjustmentStatus.suggested)
         XCTAssertEqual(row.adjustmentSource, "rules")
-        XCTAssertEqual(row.adjustmentError, "Not signed in to FitMonk")
+        XCTAssertEqual(row.adjustmentError, "Not signed in")
 
         let sessionId = d.startWorkout(plan, planDay: d.nextPlanDay(plan), now: now)
         let session = d.session(sessionId)!
@@ -123,7 +123,7 @@ final class AdjustmentTests: XCTestCase {
             }
         }
         let updated = await AppData.suggestIfPending(d, row: row, apiKey: "k", provider: Fake(), today: now)
-        XCTAssertEqual(updated.adjustmentSource, "claude-opus-5-5")
+        XCTAssertEqual(updated.adjustmentSource, "ai")
         XCTAssertEqual(updated.adjustment?.summary, "Easy day")
     }
 }

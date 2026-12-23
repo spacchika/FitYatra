@@ -2,7 +2,7 @@ import SwiftUI
 import FitYatraCore
 
 /**
- * Create a FitMonk account or log in to an existing one. On success the API token is already in the
+ * Create a FitYatra account or log in to an existing one. On success the API token is already in the
  * Keychain and `onSignedIn` runs. When sign-up finds the email taken, the form switches to log in and keeps the email.
  */
 struct FitMonkAccountForm: View {
@@ -72,33 +72,23 @@ struct FitMonkAccountForm: View {
     }
 }
 
-/** Settings section: signed-in account with the AI switch, or the sign-in form. */
+/** Settings section: the signed-in account with log out, or the sign-in form. There are no AI settings. */
 struct AccountSettingsSection: View {
     @Environment(Store.self) private var store
-    @State private var testing = false
-    @State private var testResult: String?
 
     var body: some View {
-        @Bindable var store = store
         Section {
             if let user = store.user {
                 Label("Signed in as \(user.email)", systemImage: "person.crop.circle.badge.checkmark")
-                Toggle("Use \(FitMonk.displayName) AI coach", isOn: $store.data.settings.aiEnabled)
-                Button {
-                    testing = true
-                    Task { testResult = await store.testAi(); testing = false }
-                } label: { HStack { Text("Test connection"); if testing { Spacer(); ProgressView() } } }
-                .disabled(testing)
-                if let testResult { Text(testResult).font(.caption) }
-                Button("Log out", role: .destructive) { testResult = nil; store.signOut() }
+                Button("Log out", role: .destructive) { store.signOut() }
             } else {
-                Text("Sign in to turn on the \(FitMonk.displayName) AI coach. Until then FitYatra uses its built-in offline coach.")
+                Text("Sign in to turn on the AI coach. Until then FitYatra uses its built-in offline coach.")
                     .font(.caption).foregroundStyle(.secondary)
                 FitMonkAccountForm(defaultName: store.data.settings.displayName) { u in store.toast = "Signed in as \(u.email)" }
                     .padding(.vertical, 4)
             }
-        } header: { Text("Account and AI coach") } footer: {
-            Text("Your training summary is sent to \(FitMonk.displayName) for each AI request. Videos and photos never leave the phone. The sign-in token is kept in this iPhone's Keychain.")
+        } header: { Text("Account") } footer: {
+            Text("Your training summary is sent to FitYatra's coach server for each AI request. Videos and photos never leave the phone. The sign-in token is kept in this iPhone's Keychain.")
         }
     }
 }
