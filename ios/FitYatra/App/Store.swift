@@ -42,6 +42,7 @@ final class Store {
         if ProcessInfo.processInfo.arguments.contains("-FitYatraDemo") { loaded = Self.demoData() }
         #endif
         data = loaded
+        user = FitMonkAccount(store: keys).user()
     }
 
     /** Adds the bundled exercise library (muscles, equipment and how-to steps) once per library version. */
@@ -110,8 +111,30 @@ final class Store {
 
     // MARK: AI
 
-    var apiKey: String? { keys.get(data.settings.aiProvider) }
+    var account: FitMonkAccount { FitMonkAccount(store: keys) }
+    /** The signed-in FitMonk user; refreshed on sign-in and sign-out so screens update. */
+    private(set) var user: FitMonkUser? = nil
+    /** The FitMonk API token AI requests carry. */
+    var apiKey: String? { user == nil ? nil : account.token }
     var aiOn: Bool { data.settings.aiEnabled && apiKey != nil }
+
+    func refreshAccount() { user = account.user() }
+
+    func signUp(name: String, email: String, password: String) async throws {
+        try await account.signUp(name: name, email: email, password: password)
+        refreshAccount()
+    }
+
+    func signIn(email: String, password: String) async throws {
+        try await account.signIn(email: email, password: password)
+        refreshAccount()
+    }
+
+    func signOut() {
+        account.signOut()
+        refreshAccount()
+        toast = "Signed out. The offline coach is used until you sign in again."
+    }
 
     @discardableResult
     func runCoach(_ type: InsightType, question: String? = nil, form: FormAnalysisRecord? = nil) async -> CoachInsight? {
@@ -128,11 +151,9 @@ final class Store {
     }
 
     func testAi() async -> String {
-        let s = data.settings
-        let provider = AiProviders.byId(s.aiProvider)
-        guard let key = apiKey else { return "Add an API key first" }
+        guard let key = apiKey else { return "Sign in first" }
         do {
-            let r = try await provider.complete(AiRequest(model: s.aiModel, system: "Reply with one short sentence.", prompt: "Say hello to a FitYatra user.", maxTokens: 200), apiKey: key)
+            let r = try await AiProviders.fitMonk.complete(AiRequest(model: FitMonk.model, system: "Reply with one short sentence.", prompt: "Say hello to a FitYatra user.", maxTokens: 200), apiKey: key)
             return "Connected to \(r.model): \(r.text.prefix(80))"
         } catch { return error.localizedDescription }
     }

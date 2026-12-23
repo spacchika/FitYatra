@@ -77,7 +77,7 @@ final class AdjustmentTests: XCTestCase {
         d.saveReadiness(row)
         XCTAssertEqual(row.adjustmentStatus, AdjustmentStatus.suggested)
         XCTAssertEqual(row.adjustmentSource, "rules")
-        XCTAssertEqual(row.adjustmentError, "No AI key set")
+        XCTAssertEqual(row.adjustmentError, "Not signed in to FitMonk")
 
         let sessionId = d.startWorkout(plan, planDay: d.nextPlanDay(plan), now: now)
         let session = d.session(sessionId)!

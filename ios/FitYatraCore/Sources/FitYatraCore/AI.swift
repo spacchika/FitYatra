@@ -13,7 +13,7 @@ public struct AiRequest: Sendable {
     public var system: String
     public var prompt: String
     public var maxTokens: Int
-    public init(model: String, system: String, prompt: String, maxTokens: Int = 16000) {
+    public init(model: String, system: String, prompt: String, maxTokens: Int = 4000) {
         self.model = model; self.system = system; self.prompt = prompt; self.maxTokens = maxTokens
     }
 }
@@ -40,88 +40,265 @@ public protocol AiProvider: Sendable {
     func complete(_ request: AiRequest, apiKey: String) async throws -> AiResponse
 }
 
+/** The AI backend the app uses: the FitMonk server, reached through its OpenAI-compatible API. Users can't change it. */
 public enum AiProviders {
-    public static let all: [AiProvider] = [AnthropicProvider()]
-    public static func byId(_ id: String?) -> AiProvider { all.first { $0.id == id } ?? all[0] }
+    public static let fitMonk: AiProvider = OpenAiCompatibleProvider()
 }
 
-/** Claude through the Anthropic Messages API (plain HTTPS; there is no official Swift SDK). */
-public struct AnthropicProvider: AiProvider {
-    public let id = "anthropic"
-    public let displayName = "Anthropic Claude"
-    public let apiKeyHelp = "Create a key at console.anthropic.com → API keys. It is stored in this iPhone's Keychain only."
-    public let suggestedModels = [
-        AiModelOption(id: "claude-opus-5-5", label: "Claude Opus 5.5 (best quality)"),
-        AiModelOption(id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (faster, cheaper)"),
-        AiModelOption(id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (fastest, cheapest)"),
-        AiModelOption(id: "claude-fable-5-2", label: "Claude Fable 5.2 (most capable)")
-    ]
+/** The FitMonk AI server every FitYatra user talks to. Change the server or model here only. */
+public enum FitMonk {
+    public static let server = "https://fitmonk.fityatra.net"
+    /** OpenAI-compatible chat API root (Open WebUI serves /api/chat/completions and /api/models). */
+    public static let apiBase = "\(server)/api"
+    public static let model = "fit-monk"
+    public static let displayName = "FitMonk"
+    static let storeId = "fitmonk"
+}
 
-    /** Models that accept the effort setting. */
-    static let effortModels: Set<String> = [
-        "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-fable-5-1",
-        "claude-fable-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7"
-    ]
-    /** Models that accept server-side refusal fallbacks. */
-    static let fallbackModels: Set<String> = ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]
+/** POSTs or GETs and returns status and body. Swappable in tests. */
+public typealias HttpTransport = @Sendable (URLRequest) async throws -> (Int, Data)
 
-    let session: URLSession
-    public init(session: URLSession = .shared) { self.session = session }
+public enum Http {
+    public static let urlSession: HttpTransport = { req in
+        let (data, response) = try await URLSession.shared.data(for: req)
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+}
 
-    /** Request body for a single-turn message. Exposed for tests. */
+private func jsonObject(_ data: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
+private func nonBlank(_ v: Any?) -> String? { (v as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
+
+/**
+ * A self-hosted model behind the OpenAI-compatible Chat Completions API
+ * (vLLM, Ollama, LM Studio, llama.cpp server, Open WebUI and similar). FitYatra uses it for the FitMonk server.
+ */
+public struct OpenAiCompatibleProvider: AiProvider {
+    public let id = "custom"
+    public let displayName = "AI server"
+    public let apiKeyHelp = "The API token is created when you sign up or log in, and is stored in this iPhone's Keychain only."
+    public let suggestedModels: [AiModelOption] = []
+    let baseUrl: String
+    let transport: HttpTransport
+
+    public init(baseUrl: String = FitMonk.apiBase, transport: @escaping HttpTransport = Http.urlSession) {
+        self.baseUrl = baseUrl; self.transport = transport
+    }
+
     public static func body(for r: AiRequest) -> [String: Any] {
-        var body: [String: Any] = [
-            "model": r.model,
-            "max_tokens": r.maxTokens,
-            "system": r.system,
-            "messages": [["role": "user", "content": r.prompt]]
-        ]
-        if effortModels.contains(r.model) { body["output_config"] = ["effort": "medium"] }
-        // Let the API retry a declined request on a suitable model.
-        if fallbackModels.contains(r.model) { body["fallbacks"] = "default" }
-        return body
+        ["model": r.model, "max_tokens": r.maxTokens, "stream": false,
+         "messages": [["role": "system", "content": r.system], ["role": "user", "content": r.prompt]]]
     }
 
     public func complete(_ r: AiRequest, apiKey: String) async throws -> AiResponse {
-        var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 180
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-        if Self.fallbackModels.contains(r.model) { req.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta") }
-        req.httpBody = try JSONSerialization.data(withJSONObject: Self.body(for: r))
-
-        let data: Data
-        let response: URLResponse
-        do { (data, response) = try await session.data(for: req) }
-        catch { throw AiError("Could not reach the AI service: \(error.localizedDescription)") }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            let detail = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
-                .flatMap { $0["error"] as? [String: Any] }?["message"] as? String ?? ""
-            switch status {
-            case 401: throw AiError("The API key was rejected. Check it in Settings.")
-            case 404: throw AiError("Model \"\(r.model)\" was not found. Pick another model in Settings.")
-            case 429: throw AiError("Rate limit reached. Try again in a minute.")
-            case 503, 529: throw AiError("The AI service is busy. Try again shortly.")
-            default: throw AiError("AI request failed (\(status)): \(detail)")
-            }
-        }
-        return try Self.parse(data, requestedModel: r.model)
+        let (code, data) = try await http("POST", "chat/completions", apiKey: apiKey, body: Self.body(for: r), timeout: 180)
+        guard (200...299).contains(code) else { throw AiError(Self.errorReason(code, data, model: r.model)) }
+        return try Self.parseChatResponse(data, requestedModel: r.model)
     }
 
-    /** Reads a Messages API response. Exposed for tests. */
-    public static func parse(_ data: Data, requestedModel: String) throws -> AiResponse {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw AiError("Unreadable AI response.") }
-        let stop = obj["stop_reason"] as? String
-        let model = obj["model"] as? String ?? requestedModel
-        if stop == "refusal" {
-            return AiResponse(text: "The AI model declined this request. Try rephrasing or a different model.", model: model, refused: true, truncated: false)
+    public func listModels(apiKey: String?) async throws -> [String] {
+        let (code, data) = try await http("GET", "models", apiKey: apiKey, body: nil, timeout: 20)
+        guard (200...299).contains(code) else { throw AiError(Self.errorReason(code, data, model: nil)) }
+        return try Self.parseModelList(data)
+    }
+
+    private func http(_ method: String, _ path: String, apiKey: String?, body: [String: Any]?, timeout: TimeInterval) async throws -> (Int, Data) {
+        let urlString = Self.normalizeBaseUrl(baseUrl) + "/" + path
+        guard let url = URL(string: urlString) else { throw AiError("The server address \"\(urlString)\" is not valid.") }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let k = apiKey, !k.isEmpty { req.setValue("Bearer \(k)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let blocks = obj["content"] as? [[String: Any]] ?? []
-        let text = blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
-            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return AiResponse(text: text, model: model, refused: false, truncated: stop == "max_tokens")
+        do { return try await transport(req) } catch let e as URLError where e.code == .timedOut {
+            throw AiError("The AI server took too long to answer. Try again in a moment.")
+        } catch {
+            throw AiError("Could not reach the AI server at \(url.host ?? urlString). Check your internet connection. (\(error.localizedDescription))")
+        }
+    }
+
+    /**
+     * Accepts "host:port", "http://host:port", ".../v1", ".../v1/" or a full ".../v1/chat/completions"
+     * and returns the API root without a trailing slash, adding /v1 when no path was given.
+     */
+    public static func normalizeBaseUrl(_ raw: String) -> String {
+        var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while url.hasSuffix("/") { url.removeLast() }
+        let lower = url.lowercased()
+        if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") { url = "http://" + url }
+        for suffix in ["/chat/completions", "/completions", "/models"] where url.hasSuffix(suffix) { url.removeLast(suffix.count) }
+        while url.hasSuffix("/") { url.removeLast() }
+        let afterScheme = url.components(separatedBy: "://").dropFirst().joined(separator: "://")
+        return afterScheme.contains("/") ? url : url + "/v1"
+    }
+
+    public static func parseChatResponse(_ data: Data, requestedModel: String) throws -> AiResponse {
+        guard let root = jsonObject(data) else { throw AiError("The AI server sent a reply the app could not read.") }
+        guard let choice = (root["choices"] as? [[String: Any]])?.first else { throw AiError("The AI server's reply had no answer in it.") }
+        let message = choice["message"] as? [String: Any]
+        let raw = nonBlank(message?["content"]) ?? (choice["text"] as? String ?? "")
+        let refusal = nonBlank(message?["refusal"])
+        let model = nonBlank(root["model"]) ?? requestedModel
+        if let refusal, raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return AiResponse(text: refusal, model: model, refused: true, truncated: false)
+        }
+        return AiResponse(text: stripThinking(raw), model: model, refused: false, truncated: choice["finish_reason"] as? String == "length")
+    }
+
+    /** Reasoning models may put their thinking inline in <think> tags. */
+    public static func stripThinking(_ text: String) -> String {
+        var t = text.replacingOccurrences(of: "(?s)<think>.*?</think>", with: "", options: .regularExpression)
+        if let r = t.range(of: "</think>", options: .backwards) { t = String(t[r.upperBound...]) }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func parseModelList(_ data: Data) throws -> [String] {
+        guard let root = jsonObject(data) else { throw AiError("The AI server did not return a model list.") }
+        return ((root["data"] as? [[String: Any]]) ?? []).compactMap { nonBlank($0["id"]) }.sorted()
+    }
+
+    public static func errorReason(_ code: Int, _ body: Data, model: String?) -> String {
+        let root = jsonObject(body)
+        let detail = nonBlank((root?["error"] as? [String: Any])?["message"]) ?? nonBlank(root?["error"]) ?? nonBlank(root?["detail"])
+            ?? nonBlank(root?["message"]) ?? String((String(data: body, encoding: .utf8) ?? "").prefix(200)).trimmingCharacters(in: .whitespacesAndNewlines)
+        switch code {
+        case 401, 403: return "The AI server did not accept your sign-in. Log in again in Settings."
+        case 404: return model.map { "The AI server could not find model \"\($0)\". \(detail.prefix(120))".trimmingCharacters(in: .whitespaces) }
+            ?? "The AI server has no model list at this address."
+        case 429: return "The AI server is busy. Try again in a minute."
+        case 500...599: return "The AI server had an error (\(code)): \(detail.prefix(160))"
+        default: return "The AI server answered \(code): \(detail.prefix(160))"
+        }
+    }
+}
+
+/** Small secrets kept per provider: the API token and values that go with it (Keychain on the phone). */
+public protocol SecretStore: Sendable {
+    func get(_ providerId: String) -> String?
+    func set(_ providerId: String, _ value: String?)
+    func extra(_ providerId: String, _ name: String) -> String?
+    func setExtra(_ providerId: String, _ name: String, _ value: String?)
+}
+
+/** Sign-up failed because the email already has an account: the app should ask the user to log in. */
+public struct AccountExistsError: Error, LocalizedError, Sendable {
+    public var message: String
+    public var errorDescription: String? { message }
+}
+
+/** Signed-in FitMonk user, as stored on this phone. */
+public struct FitMonkUser: Hashable, Sendable {
+    public var email: String
+    public var name: String
+}
+
+/**
+ * Creates or signs in the user's FitMonk account and keeps the resulting API token (Keychain, this phone only)
+ * for every later AI request. Sign-up and sign-in each return a session token; the app then uses it once to
+ * create an API token (POST /api/v1/auths/api_key). Creating a token replaces the account's previous one.
+ */
+public struct FitMonkAccount: Sendable {
+    let store: SecretStore
+    let server: String
+    let transport: HttpTransport
+
+    public init(store: SecretStore, server: String = FitMonk.server, transport: @escaping HttpTransport = Http.urlSession) {
+        self.store = store; self.server = server; self.transport = transport
+    }
+
+    public var isSignedIn: Bool { store.get(FitMonk.storeId) != nil }
+    /** The API token AI requests carry. */
+    public var token: String? { store.get(FitMonk.storeId) }
+
+    public func user() -> FitMonkUser? {
+        guard store.get(FitMonk.storeId) != nil else { return nil }
+        return FitMonkUser(email: store.extra(FitMonk.storeId, "email") ?? "", name: store.extra(FitMonk.storeId, "name") ?? "")
+    }
+
+    /** Creates the account. Throws AccountExistsError when the email is already registered. */
+    @discardableResult
+    public func signUp(name: String, email: String, password: String) async throws -> FitMonkUser {
+        let n = name.trimmingCharacters(in: .whitespaces), e = email.trimmingCharacters(in: .whitespaces)
+        let (code, data) = try await post("/api/v1/auths/signup", ["name": n, "email": e, "password": password], bearer: nil)
+        guard (200...299).contains(code) else {
+            let detail = Self.detailOf(data)
+            if code == 400 && detail.range(of: "already registered", options: .caseInsensitive) != nil {
+                throw AccountExistsError(message: "An account with this email already exists. Log in with your password.")
+            }
+            throw AiError(Self.authError(code, detail, signingUp: true))
+        }
+        return try await finish(Self.sessionToken(data), email: e, name: nonBlank(jsonObject(data)?["name"]) ?? n)
+    }
+
+    /** Logs in to an existing account and creates a new API token for this phone. */
+    @discardableResult
+    public func signIn(email: String, password: String) async throws -> FitMonkUser {
+        let e = email.trimmingCharacters(in: .whitespaces)
+        let (code, data) = try await post("/api/v1/auths/signin", ["email": e, "password": password], bearer: nil)
+        guard (200...299).contains(code) else { throw AiError(Self.authError(code, Self.detailOf(data), signingUp: false)) }
+        return try await finish(Self.sessionToken(data), email: e, name: nonBlank(jsonObject(data)?["name"]) ?? "")
+    }
+
+    public func signOut() {
+        store.set(FitMonk.storeId, nil)
+        store.setExtra(FitMonk.storeId, "email", nil)
+        store.setExtra(FitMonk.storeId, "name", nil)
+    }
+
+    private func finish(_ sessionToken: String, email: String, name: String) async throws -> FitMonkUser {
+        let (code, data) = try await post("/api/v1/auths/api_key", nil, bearer: sessionToken)
+        guard (200...299).contains(code) else {
+            let detail = String(Self.detailOf(data).prefix(120))
+            throw AiError(code == 401 || code == 403
+                ? "Your account was created or found, but FitMonk did not allow an API token for it. \(detail)".trimmingCharacters(in: .whitespaces)
+                : "FitMonk could not create an API token (\(code)). \(detail)".trimmingCharacters(in: .whitespaces))
+        }
+        guard let apiKey = Self.parseApiKey(data) else { throw AiError("FitMonk did not send an API token back.") }
+        store.set(FitMonk.storeId, apiKey)
+        store.setExtra(FitMonk.storeId, "email", email)
+        store.setExtra(FitMonk.storeId, "name", name)
+        return FitMonkUser(email: email, name: name)
+    }
+
+    private func post(_ path: String, _ body: [String: String]?, bearer: String?) async throws -> (Int, Data) {
+        var trimmed = server
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard let url = URL(string: trimmed + path) else { throw AiError("FitMonk's address is not valid.") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body ?? [String: String]())
+        do { return try await transport(req) } catch let e as URLError where e.code == .timedOut {
+            throw AiError("FitMonk took too long to answer. Try again.")
+        } catch {
+            throw AiError("Could not reach FitMonk. Check your internet connection. (\(error.localizedDescription))")
+        }
+    }
+
+    static func sessionToken(_ data: Data) throws -> String {
+        guard let t = nonBlank(jsonObject(data)?["token"]) else { throw AiError("FitMonk did not send a sign-in token back.") }
+        return t
+    }
+
+    static func parseApiKey(_ data: Data) -> String? { nonBlank(jsonObject(data)?["api_key"]) }
+
+    static func detailOf(_ data: Data) -> String {
+        let root = jsonObject(data)
+        if let d = nonBlank(root?["detail"]) ?? nonBlank((root?["error"] as? [String: Any])?["message"]) { return d }
+        return String((String(data: data, encoding: .utf8) ?? "").prefix(200)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func authError(_ code: Int, _ detail: String, signingUp: Bool) -> String {
+        if !signingUp && (code == 400 || code == 401) { return "Email or password is incorrect." }
+        if code == 403 { return signingUp ? "FitMonk is not accepting new sign-ups right now." : "This account is not allowed to sign in." }
+        if code == 400 && !detail.isEmpty { return detail }
+        if code == 429 { return "Too many attempts. Wait a minute and try again." }
+        return "FitMonk could not \(signingUp ? "create your account" : "sign you in") (\(code)). \(detail.prefix(120))".trimmingCharacters(in: .whitespaces)
     }
 }

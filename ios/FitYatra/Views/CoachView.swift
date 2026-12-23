@@ -12,8 +12,8 @@ struct CoachView: View {
         let d = store.data
         List {
             Section {
-                Text(store.aiOn ? "Your AI coach reads your plan, logged sets, recovery, readiness and form checks."
-                                : "Offline coach. Add an API key in Settings for AI analysis.")
+                Text(store.aiOn ? "Using FitMonk AI coach. Your training summary is sent to FitMonk for each request. Videos never leave the phone."
+                                : "Offline coach. Sign in to FitMonk in Settings for AI analysis.")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach([InsightType.analysis, .recommendation, .recovery], id: \.self) { t in
                     Button { Task { await run(t) } } label: {

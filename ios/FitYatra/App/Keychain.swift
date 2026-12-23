@@ -1,8 +1,9 @@
 import Foundation
 import Security
+import FitYatraCore
 
-/** Stores AI provider keys in the iOS Keychain. Keys never leave the phone except to the provider. */
-struct KeychainStore {
+/** Stores the FitMonk API token (and the signed-in email and name) in the iOS Keychain. It never leaves the phone except to FitMonk. */
+struct KeychainStore: SecretStore {
     private let service = "com.fityatra.app.apikeys"
 
     func get(_ provider: String) -> String? {
@@ -32,4 +33,7 @@ struct KeychainStore {
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
     }
+
+    func extra(_ provider: String, _ name: String) -> String? { get("\(name)_\(provider)") }
+    func setExtra(_ provider: String, _ name: String, _ value: String?) { set("\(name)_\(provider)", value) }
 }
