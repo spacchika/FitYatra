@@ -124,7 +124,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 }
                 else -> {
                     Title("Create your FitYatra account")
-                    Text("Your account turns on the FitMonk AI coach, which reviews your workouts, recovery and form. Already signed up on another phone? Choose \"I have an account\" and log in.")
+                    Text("Your account turns on the AI coach, which reviews your workouts, recovery and form. Already signed up on another phone? Choose \"I have an account\" and log in.")
                     val signedIn = remember(vm.accountVersion) { vm.c.account.user() }
                     if (signedIn != null) {
                         Text("Signed in as ${signedIn.email}", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)

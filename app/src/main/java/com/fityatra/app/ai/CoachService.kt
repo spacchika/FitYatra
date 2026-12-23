@@ -27,7 +27,7 @@ class CoachService(private val repo: AppRepository, private val account: FitMonk
         injuries. Never diagnose; if something suggests pain or injury, advise seeing a physiotherapist or doctor.
         Write for a phone screen: plain text, short headings on their own line, '-' bullets, no tables, no markdown
         symbols like ** or #. Keep it under 300 words unless asked for more.
-    """.trimIndent()
+    """.trimIndent() + "\n" + ReplyFilter.IDENTITY_RULE
 
     fun hasAi(): Boolean = account.isSignedIn
 
@@ -44,19 +44,19 @@ class CoachService(private val repo: AppRepository, private val account: FitMonk
                 InsightType.RECOMMENDATION -> RuleBasedCoach.recommendation(data)
                 InsightType.RECOVERY -> RuleBasedCoach.recovery(data)
                 InsightType.FORM -> formAnalysis?.let { RuleBasedCoach.formReview(it, data.formAnalyses) } ?: "No form result selected."
-                InsightType.QUESTION -> "Sign in to FitMonk in Settings to ask the coach questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
+                InsightType.QUESTION -> "Sign in to your FitYatra account in Settings to ask the coach questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
             }
         }
 
         var source = "rules"
-        val content: String = if (settings.aiEnabled && configured) {
+        val content: String = if (configured) {
             try {
                 val response = provider.complete(
                     AiRequest(model = FitMonk.MODEL, system = system, prompt = prompt(type, data, question, formAnalysis)),
                     connection
                 )
-                source = response.model
-                response.text + if (response.truncated) "\n\n(Reply was cut short.)" else ""
+                source = "ai"
+                ReplyFilter.scrub(response.text) + if (response.truncated) "\n\n(Reply was cut short.)" else ""
             } catch (e: AiException) {
                 "AI coach unavailable: ${e.message}\nShowing offline advice instead.\n\n" + offline()
             }
@@ -91,8 +91,8 @@ class CoachService(private val repo: AppRepository, private val account: FitMonk
         val connection = account.connection()
         val configured = account.isSignedIn
         val offline = { PlanAdjuster.rules(readiness.level, readiness.score, planId, planDay, planned, settings.unitSystem) }
-        if (!settings.aiEnabled || !configured) {
-            return AdjustmentSuggestion(offline(), "rules", if (!configured) "Not signed in to FitMonk" else "AI coach is turned off")
+        if (!configured) {
+            return AdjustmentSuggestion(offline(), "rules", "Not signed in")
         }
         val prompt = buildString {
             append(CoachContext.render(data))
@@ -115,13 +115,13 @@ class CoachService(private val repo: AppRepository, private val account: FitMonk
         }
         return try {
             val response = provider.complete(
-                AiRequest(model = FitMonk.MODEL, system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only.", prompt = prompt, maxTokens = 2000),
+                AiRequest(model = FitMonk.MODEL, system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only. " + ReplyFilter.IDENTITY_RULE, prompt = prompt, maxTokens = 2000),
                 connection
             )
-            if (response.refused) return AdjustmentSuggestion(offline(), "rules", response.text)
-            val parsed = PlanAdjuster.parseAi(response.text, planId, planDay, planned, settings.unitSystem)
+            if (response.refused) return AdjustmentSuggestion(offline(), "rules", "The AI coach declined this request")
+            val parsed = PlanAdjuster.parseAi(ReplyFilter.scrub(response.text), planId, planDay, planned, settings.unitSystem)
                 ?: return AdjustmentSuggestion(offline(), "rules", "The AI reply could not be read")
-            AdjustmentSuggestion(parsed, response.model)
+            AdjustmentSuggestion(parsed, "ai")
         } catch (e: AiException) {
             AdjustmentSuggestion(offline(), "rules", e.message)
         }

@@ -14,7 +14,8 @@ object FitMonk {
     /** OpenAI-compatible chat API root (Open WebUI serves /api/chat/completions and /api/models). */
     const val API_BASE = "$SERVER/api"
     const val MODEL = "fit-monk"
-    const val DISPLAY_NAME = "FitMonk"
+    /** What users see. The server and model names are never shown. */
+    const val DISPLAY_NAME = "FitYatra"
     internal const val STORE_ID = "fitmonk"
 }
 
@@ -75,11 +76,11 @@ class FitMonkAccount(private val store: SecretStore, private val server: String 
         if (code !in 200..299) {
             val detail = detailOf(text)
             throw AiException(
-                if (code == 401 || code == 403) "Your account was created or found, but FitMonk did not allow an API token for it. ${detail.take(120)}".trim()
-                else "FitMonk could not create an API token ($code). ${detail.take(120)}".trim()
+                if (code == 401 || code == 403) "Your account is ready, but the AI coach could not be turned on for it. Try logging in again later."
+                else "The AI coach could not be turned on for your account ($code). Try logging in again later."
             )
         }
-        val apiKey = parseApiKey(text) ?: throw AiException("FitMonk did not send an API token back.")
+        val apiKey = parseApiKey(text) ?: throw AiException("The FitYatra server did not finish signing you in. Try again.")
         store.set(FitMonk.STORE_ID, apiKey)
         store.setExtra(FitMonk.STORE_ID, "email", email)
         store.setExtra(FitMonk.STORE_ID, "name", name)
@@ -101,9 +102,9 @@ class FitMonkAccount(private val store: SecretStore, private val server: String 
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             code to (stream?.bufferedReader()?.use { it.readText() } ?: "")
         } catch (e: SocketTimeoutException) {
-            throw AiException("FitMonk took too long to answer. Try again.", e)
+            throw AiException("The FitYatra server took too long to answer. Try again.", e)
         } catch (e: IOException) {
-            throw AiException("Could not reach FitMonk. Check your internet connection. (${e.message})", e)
+            throw AiException("Could not reach the FitYatra server. Check your internet connection.", e)
         } finally {
             conn.disconnect()
         }
@@ -112,7 +113,7 @@ class FitMonkAccount(private val store: SecretStore, private val server: String 
     companion object {
         fun sessionToken(json: String): String = try {
             JSONObject(json).optString("token").takeIf { it.isNotBlank() }
-        } catch (_: Exception) { null } ?: throw AiException("FitMonk did not send a sign-in token back.")
+        } catch (_: Exception) { null } ?: throw AiException("The FitYatra server did not finish signing you in. Try again.")
 
         fun parseApiKey(json: String): String? = try {
             JSONObject(json).optString("api_key").takeIf { it.isNotBlank() }
@@ -125,10 +126,10 @@ class FitMonkAccount(private val store: SecretStore, private val server: String 
 
         fun authError(code: Int, detail: String, signingUp: Boolean): String = when {
             !signingUp && (code == 400 || code == 401) -> "Email or password is incorrect."
-            code == 403 -> if (signingUp) "FitMonk is not accepting new sign-ups right now." else "This account is not allowed to sign in."
+            code == 403 -> if (signingUp) "New sign-ups are closed right now." else "This account is not allowed to sign in."
             code == 400 && detail.isNotBlank() -> detail
             code == 429 -> "Too many attempts. Wait a minute and try again."
-            else -> "FitMonk could not ${if (signingUp) "create your account" else "sign you in"} ($code). ${detail.take(120)}".trim()
+            else -> "Could not ${if (signingUp) "create your account" else "sign you in"} ($code). Try again shortly."
         }
     }
 }

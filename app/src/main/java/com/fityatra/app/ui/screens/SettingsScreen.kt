@@ -23,8 +23,6 @@ import com.fityatra.app.AppContainer
 import com.fityatra.app.ai.AiException
 import com.fityatra.app.ai.FitMonk
 import com.fityatra.app.ui.components.FitMonkAccountForm
-import com.fityatra.app.ai.AiProviders
-import com.fityatra.app.ai.AiRequest
 import com.fityatra.app.data.entities.UserSettings
 import com.fityatra.app.domain.*
 import com.fityatra.app.ui.AppTopBar
@@ -39,8 +37,6 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     private val repo = c.repository
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
     var message by mutableStateOf<String?>(null)
-    var testing by mutableStateOf(false)
-        private set
 
     fun save(s: UserSettings) = viewModelScope.launch { repo.saveSettings(s) }
     fun changeUnit(to: String) = viewModelScope.launch {
@@ -52,17 +48,6 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val account get() = c.account
     fun onSignedIn(email: String) { accountVersion++; message = "Signed in as $email" }
     fun signOut() { c.account.signOut(); accountVersion++; message = "Signed out. The offline coach is used until you sign in again." }
-
-    fun testAi() {
-        if (!c.account.isSignedIn) { message = "Sign in first"; return }
-        testing = true
-        viewModelScope.launch {
-            message = try {
-                val r = AiProviders.fitMonk.complete(AiRequest(FitMonk.MODEL, "Reply with one short sentence.", "Say hello to a FitYatra user.", 200), c.account.connection())
-                "Connected to ${r.model}: ${r.text.take(80)}"
-            } catch (e: AiException) { e.message } finally { testing = false }
-        }
-    }
 
     fun regeneratePlan() = viewModelScope.launch {
         val s = settings.value
@@ -139,20 +124,14 @@ fun SettingsScreen(nav: NavHostController) {
                 Slider(s.restTimerDefault.toFloat(), { vm.save(s.copy(restTimerDefault = (it / 15).toInt() * 15)) }, valueRange = 30f..300f, steps = 17)
             }
 
-            SectionCard("Account and AI coach") {
+            SectionCard("Account") {
                 val user = remember(vm.accountVersion) { vm.account.user() }
                 if (user != null) {
                     Text("Signed in as ${user.email}", style = MaterialTheme.typography.labelLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use ${FitMonk.DISPLAY_NAME} AI coach", modifier = Modifier.weight(1f))
-                        Switch(s.aiEnabled, { vm.save(s.copy(aiEnabled = it)) })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { vm.testAi() }, enabled = !vm.testing) { Text(if (vm.testing) "Testing…" else "Test connection") }
-                        OutlinedButton(onClick = { vm.signOut() }) { Text("Log out") }
-                    }
+                    Text("The AI coach is on.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { vm.signOut() }) { Text("Log out") }
                 } else {
-                    Text("Sign in to turn on the ${FitMonk.DISPLAY_NAME} AI coach. Until then FitYatra uses its built-in offline coach.", style = MaterialTheme.typography.bodySmall)
+                    Text("Sign in to turn on the AI coach. Until then FitYatra uses its built-in offline coach.", style = MaterialTheme.typography.bodySmall)
                     FitMonkAccountForm(vm.account, s.displayName) { vm.onSignedIn(it.email) }
                 }
             }

@@ -152,7 +152,7 @@ private fun ScoredReadiness(
             if (row.adjustmentStatus != AdjustmentStatus.DISMISSED) AdjustmentDetails(adj, unit)
             Text(
                 if (row.adjustmentSource == "rules") "Offline suggestion" + (row.adjustmentError.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
-                else "Suggested by AI coach (${row.adjustmentSource})",
+                else "Suggested by AI coach",
                 style = MaterialTheme.typography.labelSmall
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

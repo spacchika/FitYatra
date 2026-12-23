@@ -40,14 +40,14 @@ class OpenAiCompatibleServerTest {
         assertEquals(listOf("fit-monk"), p.listModels(AiConnection("sk-123", base)))
     }
 
-    @Test fun explainsMissingModel() = runBlocking {
+    @Test fun missingModelErrorNeverNamesTheModel() = runBlocking {
         try {
             OpenAiCompatibleProvider().complete(AiRequest("missing", "s", "p"), AiConnection("k", base)); fail()
-        } catch (e: AiException) { assertTrue(e.message!!, e.message!!.contains("could not find model \"missing\"")) }
+        } catch (e: AiException) { assertFalse(e.message!!, e.message!!.contains("missing")) }
     }
 
     @Test fun explainsUnreachableServer() = runBlocking {
         try { OpenAiCompatibleProvider().complete(AiRequest("m", "s", "p"), AiConnection("k", "http://127.0.0.1:1/api")); fail() }
-        catch (e: AiException) { assertTrue(e.message!!, e.message!!.startsWith("Could not reach the AI server")) }
+        catch (e: AiException) { assertTrue(e.message!!, e.message!!.startsWith("Could not reach the AI coach")) }
     }
 }

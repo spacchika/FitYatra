@@ -21,7 +21,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import com.fityatra.app.AppContainer
-import com.fityatra.app.ai.FitMonk
 import com.fityatra.app.ai.InsightType
 import com.fityatra.app.data.entities.CoachInsight
 import com.fityatra.app.data.entities.RecoveryLog
@@ -78,7 +77,7 @@ fun CoachScreen(nav: NavHostController, autoRun: String? = null) {
         if (!autoDone) autoRun?.let { t -> InsightType.entries.firstOrNull { it.name == t }?.let { vm.run(it) } }
         autoDone = true
     }
-    val aiOn = settings.aiEnabled && vm.hasAi()
+    val aiOn = vm.hasAi()
 
     Column {
         AppTopBar("AI coach", if (autoRun != null) nav else null)
@@ -87,10 +86,10 @@ fun CoachScreen(nav: NavHostController, autoRun: String? = null) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (aiOn) "Using ${FitMonk.DISPLAY_NAME} AI coach" else "Offline coach",
+                            Text(if (aiOn) "AI coach" else "Offline coach",
                                 fontWeight = FontWeight.Bold)
-                            Text(if (aiOn) "Your training summary is sent to ${FitMonk.DISPLAY_NAME} for each request. Videos never leave the phone."
-                                else "Sign in to FitMonk in Settings for AI analysis. The offline coach uses built-in rules.", style = MaterialTheme.typography.bodySmall)
+                            Text(if (aiOn) "Your training summary is sent to the FitYatra server for each request. Videos never leave the phone."
+                                else "Sign in to your FitYatra account in Settings for AI analysis. The offline coach uses built-in rules.", style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { nav.navigate("settings") }) { Text("Settings") }
                     }
@@ -135,7 +134,7 @@ fun CoachScreen(nav: NavHostController, autoRun: String? = null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(i.title, fontWeight = FontWeight.Bold)
-                                Text("${dateFmt.format(i.createdAt.toInstant().atZone(java.time.ZoneId.systemDefault()))} · ${if (i.source == "rules") "offline coach" else i.source}",
+                                Text("${dateFmt.format(i.createdAt.toInstant().atZone(java.time.ZoneId.systemDefault()))} · ${if (i.source == "rules") "offline coach" else "AI coach"}",
                                     style = MaterialTheme.typography.labelSmall)
                             }
                             IconButton(onClick = { vm.delete(i) }) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }

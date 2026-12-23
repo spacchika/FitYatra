@@ -69,7 +69,7 @@ class OpenAiCompatibleProvider : AiProvider {
         } catch (e: SocketTimeoutException) {
             throw AiException("The AI server took too long to answer. Check it is running and not overloaded.", e)
         } catch (e: IOException) {
-            throw AiException("Could not reach the AI server at ${hostOf(url)}. Check your internet connection. (${e.message})", e)
+            throw AiException("Could not reach the AI coach. Check your internet connection.", e)
         } finally {
             conn.disconnect()
         }
@@ -99,7 +99,7 @@ class OpenAiCompatibleProvider : AiProvider {
             val refusal = message?.optString("refusal").orEmpty()
             val finish = choice.optString("finish_reason")
             val model = root.optString("model").ifBlank { requestedModel }
-            if (refusal.isNotBlank() && raw.isBlank()) return AiResponse(refusal, model, refused = true)
+            if (refusal.isNotBlank() && raw.isBlank()) return AiResponse("The AI coach declined this request. Try rephrasing it.", model, refused = true)
             return AiResponse(stripThinking(raw), model, truncated = finish == "length")
         }
 
@@ -126,11 +126,11 @@ class OpenAiCompatibleProvider : AiProvider {
             } catch (_: Exception) { null } ?: body.take(200).trim()
             return when (code) {
                 401, 403 -> "The AI server did not accept your sign-in. Log in again in Settings."
-                404 -> if (model != null) "The AI server could not find model \"$model\". ${detail.take(120)}".trim()
+                404 -> if (model != null) "The AI coach is not available on the server right now."
                        else "The AI server has no model list at this address."
                 429 -> "The AI server is busy. Try again in a minute."
-                in 500..599 -> "The AI server had an error ($code): ${detail.take(160)}"
-                else -> "The AI server answered $code: ${detail.take(160)}"
+                in 500..599 -> "The AI server had an error ($code). Try again shortly."
+                else -> "The AI server could not answer ($code). Try again shortly."
             }
         }
 
