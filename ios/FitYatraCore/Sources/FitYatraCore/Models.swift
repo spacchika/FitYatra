@@ -297,6 +297,9 @@ public struct UserSettings: Codable, Hashable, Sendable {
     public var saveFormRecordings = false
     /** Read sleep, heart and activity data from Apple Health for the readiness score. */
     public var healthEnabled = false
+    /** Nutrition: 0 means "use the suggested goal from the profile" (see Nutrition). */
+    public var calorieGoal = 0
+    public var waterGoalMl = 0
 
     public init() {}
 
@@ -322,6 +325,8 @@ public struct UserSettings: Codable, Hashable, Sendable {
         aiEnabled = try c.v(.aiEnabled, true)
         saveFormRecordings = try c.v(.saveFormRecordings, false)
         healthEnabled = try c.v(.healthEnabled, false)
+        calorieGoal = try c.v(.calorieGoal, 0)
+        waterGoalMl = try c.v(.waterGoalMl, 0)
     }
 
     public var profile: TraineeProfile {

@@ -21,6 +21,7 @@ struct HomeView: View {
             VStack(spacing: 12) {
                 nextWorkoutCard
                 readinessCard
+                FuelCard()
                 checkInCard
                 stats
                 quickActions
