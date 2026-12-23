@@ -24,6 +24,11 @@ struct FormHubView: View {
                     }
                 }
             }
+            Section("Aesthetic mode") {
+                Text("Physique photos (head removed, kept encrypted on this phone) to find lagging areas, like a flat upper chest, and add the right exercises.")
+                    .font(.caption)
+                NavigationLink("Open aesthetic mode") { AestheticHubView() }
+            }
             let history = store.data.formAnalysesNewestFirst
             if !history.isEmpty {
                 Section("History") {

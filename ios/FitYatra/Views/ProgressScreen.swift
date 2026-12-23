@@ -49,6 +49,8 @@ struct ProgressScreen: View {
                 }
                 NavigationLink { CalendarView() } label: { Label("Workout calendar", systemImage: "calendar").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
+                NavigationLink { AestheticHubView() } label: { Label("Aesthetic mode: physique check", systemImage: "figure.arms.open").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
             }
             .padding()
         }

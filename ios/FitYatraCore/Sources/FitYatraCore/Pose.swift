@@ -169,7 +169,7 @@ public enum FormExercise: String, CaseIterable, Sendable, Identifiable {
     /** Best form-camera movement for a library exercise name. Every exercise can be filmed: unknown ones use `.general`. */
     public static func forExerciseName(_ name: String) -> FormExercise {
         let n = name.lowercased()
-        if n.contains("leg curl") || n.contains("leg extension") || n.contains("upright row") || n.contains("rowing") { return .general }
+        if n.contains("leg curl") || n.contains("leg extension") || n.contains("upright row") || n.contains("rowing") || n.contains("straight-arm") { return .general }
         if n.contains("split squat") || n.contains("lunge") || n.contains("step-up") { return .lunge }
         if n.contains("squat") || n.contains("leg press") { return .squat }
         if n.contains("deadlift") || n.contains("hip thrust") || n.contains("glute bridge") { return .hinge }

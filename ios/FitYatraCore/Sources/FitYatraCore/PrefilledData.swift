@@ -78,6 +78,20 @@ public enum PrefilledData {
         Exercise(id: 62, name: "Pike Push-up", categoryId: 3, description: "Push-up with hips high to target shoulders", isBuiltin: true),
         Exercise(id: 63, name: "Step-ups", categoryId: 6, description: "Step onto a box or bench", isBuiltin: true),
         Exercise(id: 64, name: "Face Pull", categoryId: 3, description: "Cable or band face pull", isBuiltin: true),
-        Exercise(id: 65, name: "Side Plank", categoryId: 7, description: "Side plank hold", isBuiltin: true)
+        Exercise(id: 65, name: "Side Plank", categoryId: 7, description: "Side plank hold", isBuiltin: true),
+        // Added for aesthetic mode add-ons
+        Exercise(id: 66, name: "Low-to-High Cable Fly", categoryId: 1, description: "Cable fly from hip height up to chin height; upper chest", isBuiltin: true),
+        Exercise(id: 67, name: "Decline Bench Press", categoryId: 1, description: "Barbell press on a decline bench; lower chest", isBuiltin: true),
+        Exercise(id: 68, name: "High-to-Low Cable Fly", categoryId: 1, description: "Cable fly from above the head down to the hips; lower chest", isBuiltin: true),
+        Exercise(id: 69, name: "Decline Push-ups", categoryId: 1, description: "Push-ups with feet raised; upper chest", isBuiltin: true),
+        Exercise(id: 70, name: "Incline Push-ups", categoryId: 1, description: "Push-ups with hands raised on a bench; lower chest", isBuiltin: true),
+        Exercise(id: 71, name: "Cable Lateral Raise", categoryId: 3, description: "Single-arm cable lateral raise; side delts", isBuiltin: true),
+        Exercise(id: 72, name: "Reverse Pec Deck", categoryId: 3, description: "Rear delt fly on the pec deck machine", isBuiltin: true),
+        Exercise(id: 73, name: "Band Pull-Apart", categoryId: 3, description: "Pull a resistance band apart at chest height; rear delts", isBuiltin: true),
+        Exercise(id: 74, name: "Straight-Arm Pulldown", categoryId: 2, description: "Cable pulldown with straight arms; lats", isBuiltin: true),
+        Exercise(id: 75, name: "Hanging Leg Raise", categoryId: 7, description: "Hang from a bar and raise the legs", isBuiltin: true),
+        Exercise(id: 76, name: "Cable Crunch", categoryId: 7, description: "Kneeling cable crunch", isBuiltin: true),
+        Exercise(id: 77, name: "Reverse Crunch", categoryId: 7, description: "Lying reverse crunch, hips off the floor", isBuiltin: true),
+        Exercise(id: 78, name: "Seated Calf Raise", categoryId: 6, description: "Seated calf raise machine; lower calf", isBuiltin: true)
     ]
 }

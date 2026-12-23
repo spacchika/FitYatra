@@ -70,6 +70,19 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         session.commitConfiguration()
     }
 
+    private var lastPixels: CVPixelBuffer?
+
+    /** The latest camera frame at full size, upright and mirrored like the preview. Memory only. */
+    func still() async -> CGImage? {
+        await withCheckedContinuation { (cont: CheckedContinuation<CGImage?, Never>) in
+            queue.async {
+                guard let p = self.lastPixels else { cont.resume(returning: nil); return }
+                let image = CIImage(cvPixelBuffer: p)
+                cont.resume(returning: Self.ciContext.createCGImage(image, from: image.extent))
+            }
+        }
+    }
+
     func start() { queue.async { [session] in if !session.isRunning { session.startRunning() } } }
 
     func stop() { queue.async { [session] in if session.isRunning { session.stopRunning() } } }
@@ -110,6 +123,7 @@ final class PoseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         if startTime == nil { startTime = time }
         let ms = Int64(CMTimeGetSeconds(CMTimeSubtract(time, startTime!)) * 1000)
         let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
+        lastPixels = pixels
 
         if wantsRecording { append(sampleBuffer, width: w, height: h, time: time) }
 
