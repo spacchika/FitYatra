@@ -107,7 +107,12 @@ public struct AppData: Codable, Sendable {
 
     /** Adds missing built-in categories and exercises. Existing users with plans skip onboarding. */
     public mutating func ensureSeedData() {
-        for cat in PrefilledData.categories where !categories.contains(where: { $0.id == cat.id }) { categories.append(cat) }
+        // Match categories by name; keep the built-in id when it is free (a custom category may already use it).
+        for cat in PrefilledData.categories where !categories.contains(where: { $0.name.caseInsensitiveCompare(cat.name) == .orderedSame }) {
+            var copy = cat
+            if categories.contains(where: { $0.id == cat.id }) { copy.id = nextId(categories.map(\.id)) }
+            categories.append(copy)
+        }
         for e in PrefilledData.exercises where exercise(named: e.name) == nil {
             var copy = e
             if exercises.contains(where: { $0.id == e.id }) { copy.id = nextId(exercises.map(\.id)) }

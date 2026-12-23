@@ -37,10 +37,22 @@ final class Store {
         var loaded = AppData()
         if let bytes = try? Data(contentsOf: self.fileURL), let d = try? AppData.decode(bytes) { loaded = d }
         loaded.ensureSeedData()
+        Self.seedLibrary(&loaded, force: false)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-FitYatraDemo") { loaded = Self.demoData() }
         #endif
         data = loaded
+    }
+
+    /** Adds the bundled exercise library (muscles, equipment and how-to steps) once per library version. */
+    private static func seedLibrary(_ d: inout AppData, force: Bool) {
+        let key = "exerciseLibrary.seededVersion"
+        if !force && UserDefaults.standard.integer(forKey: key) >= ExerciseLibrary.version
+            && d.exercises.contains(where: { !$0.instructions.isEmpty }) { return }
+        // Never block app start on the library; it is retried on the next launch.
+        guard let library = try? ExerciseLibrary.loadBundled(), !library.isEmpty else { return }
+        d.seedExerciseLibrary(library)
+        UserDefaults.standard.set(ExerciseLibrary.version, forKey: key)
     }
 
     #if DEBUG
@@ -48,6 +60,7 @@ final class Store {
     static func demoData(now: Date = Date()) -> AppData {
         var d = AppData()
         d.ensureSeedData()
+        seedLibrary(&d, force: true)
         d.settings.onboardingComplete = true
         d.settings.displayName = "Santosh"
         d.settings.healthEnabled = true
@@ -90,6 +103,7 @@ final class Store {
     func importBackup(_ bytes: Data) throws {
         var d = try AppData.decode(bytes)
         d.ensureSeedData()
+        Self.seedLibrary(&d, force: true)
         data = d
         saveNow()
     }

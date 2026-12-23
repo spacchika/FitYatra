@@ -10,7 +10,9 @@ public enum PrefilledData {
         Category(id: 5, name: "Triceps"),
         Category(id: 6, name: "Legs"),
         Category(id: 7, name: "Core"),
-        Category(id: 8, name: "Cardio")
+        Category(id: 8, name: "Cardio"),
+        Category(id: 9, name: "Forearms"),
+        Category(id: 10, name: "Stretching")
     ]
 
     public static let exercises: [Exercise] = [
