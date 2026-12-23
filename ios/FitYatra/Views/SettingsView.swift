@@ -4,10 +4,6 @@ import FitYatraCore
 
 struct SettingsView: View {
     @Environment(Store.self) private var store
-    @State private var apiKey = ""
-    @State private var hasKey = false
-    @State private var testing = false
-    @State private var testResult: String?
     @State private var exporting = false
     @State private var importing = false
     @State private var exportDoc: BackupDocument?
@@ -16,7 +12,6 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var store = store
-        let provider = AiProviders.byId(store.data.settings.aiProvider)
         Form {
             Section("Profile") {
                 TextField("Name", text: $store.data.settings.displayName)
@@ -62,36 +57,7 @@ struct SettingsView: View {
             } header: { Text("Apple Health readiness") } footer: {
                 Text("Reads sleep, heart rate variability, resting heart rate, breathing rate, blood oxygen, steps and exercise. The score is calculated on this iPhone and nothing is written to Health.")
             }
-            Section {
-                Toggle("Use AI coach", isOn: $store.data.settings.aiEnabled)
-                Picker("Model", selection: $store.data.settings.aiModel) {
-                    ForEach(provider.suggestedModels) { Text($0.label).tag($0.id) }
-                    if !provider.suggestedModels.contains(where: { $0.id == store.data.settings.aiModel }) {
-                        Text(store.data.settings.aiModel).tag(store.data.settings.aiModel)
-                    }
-                }
-                if hasKey {
-                    HStack {
-                        Label("API key saved", systemImage: "key.fill")
-                        Spacer()
-                        Button("Remove", role: .destructive) { store.keys.set(provider.id, nil); hasKey = false }
-                    }
-                } else {
-                    SecureField("Anthropic API key", text: $apiKey)
-                    Button("Save key") {
-                        store.keys.set(provider.id, apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
-                        apiKey = ""
-                        hasKey = true
-                    }
-                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Button {
-                    testing = true
-                    Task { testResult = await store.testAi(); testing = false }
-                } label: { HStack { Text("Test connection"); if testing { Spacer(); ProgressView() } } }
-                .disabled(!hasKey || testing)
-                if let testResult { Text(testResult).font(.caption) }
-            } header: { Text("AI coach") } footer: { Text(provider.apiKeyHelp) }
+            AccountSettingsSection()
             Section {
                 Toggle("Save form recordings", isOn: $store.data.settings.saveFormRecordings)
                 Button("Delete all recordings", role: .destructive) { confirmDeleteRecordings = true }
@@ -109,7 +75,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .onAppear { hasKey = store.apiKey != nil }
         .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json,
                       defaultFilename: "fityatra-backup-\(Schedule.isoDate(Date())).json") { result in
             if case .failure(let e) = result { store.toast = "Export failed: \(e.localizedDescription)" } else { store.toast = "Backup saved" }

@@ -37,10 +37,23 @@ final class Store {
         var loaded = AppData()
         if let bytes = try? Data(contentsOf: self.fileURL), let d = try? AppData.decode(bytes) { loaded = d }
         loaded.ensureSeedData()
+        Self.seedLibrary(&loaded, force: false)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-FitYatraDemo") { loaded = Self.demoData() }
         #endif
         data = loaded
+        user = FitMonkAccount(store: keys).user()
+    }
+
+    /** Adds the bundled exercise library (muscles, equipment and how-to steps) once per library version. */
+    private static func seedLibrary(_ d: inout AppData, force: Bool) {
+        let key = "exerciseLibrary.seededVersion"
+        if !force && UserDefaults.standard.integer(forKey: key) >= ExerciseLibrary.version
+            && d.exercises.contains(where: { !$0.instructions.isEmpty }) { return }
+        // Never block app start on the library; it is retried on the next launch.
+        guard let library = try? ExerciseLibrary.loadBundled(), !library.isEmpty else { return }
+        d.seedExerciseLibrary(library)
+        UserDefaults.standard.set(ExerciseLibrary.version, forKey: key)
     }
 
     #if DEBUG
@@ -48,6 +61,7 @@ final class Store {
     static func demoData(now: Date = Date()) -> AppData {
         var d = AppData()
         d.ensureSeedData()
+        seedLibrary(&d, force: true)
         d.settings.onboardingComplete = true
         d.settings.displayName = "Santosh"
         d.settings.healthEnabled = true
@@ -90,37 +104,50 @@ final class Store {
     func importBackup(_ bytes: Data) throws {
         var d = try AppData.decode(bytes)
         d.ensureSeedData()
+        Self.seedLibrary(&d, force: true)
         data = d
         saveNow()
     }
 
     // MARK: AI
 
-    var apiKey: String? { keys.get(data.settings.aiProvider) }
-    var aiOn: Bool { data.settings.aiEnabled && apiKey != nil }
+    var account: FitMonkAccount { FitMonkAccount(store: keys) }
+    /** The signed-in FitMonk user; refreshed on sign-in and sign-out so screens update. */
+    private(set) var user: FitMonkUser? = nil
+    /** The FitMonk API token AI requests carry. */
+    var apiKey: String? { user == nil ? nil : account.token }
+    var aiOn: Bool { apiKey != nil }
+
+    func refreshAccount() { user = account.user() }
+
+    func signUp(name: String, email: String, password: String) async throws {
+        try await account.signUp(name: name, email: email, password: password)
+        refreshAccount()
+    }
+
+    func signIn(email: String, password: String) async throws {
+        try await account.signIn(email: email, password: password)
+        refreshAccount()
+    }
+
+    func signOut() {
+        account.signOut()
+        refreshAccount()
+        toast = "Signed out. The offline coach is used until you sign in again."
+    }
 
     @discardableResult
     func runCoach(_ type: InsightType, question: String? = nil, form: FormAnalysisRecord? = nil) async -> CoachInsight? {
         guard runningInsight == nil else { return nil }
         runningInsight = type
         defer { runningInsight = nil }
-        var insight = await Coach.run(type, data: data.coachData(), question: question, form: form, apiKey: data.settings.aiEnabled ? apiKey : nil)
+        var insight = await Coach.run(type, data: data.coachData(), question: question, form: form, apiKey: apiKey)
         insight.id = data.saveInsight(insight)
         if type == .form, var f = form {
             f.aiFeedback = insight.content
             data.updateFormAnalysis(f)
         }
         return insight
-    }
-
-    func testAi() async -> String {
-        let s = data.settings
-        let provider = AiProviders.byId(s.aiProvider)
-        guard let key = apiKey else { return "Add an API key first" }
-        do {
-            let r = try await provider.complete(AiRequest(model: s.aiModel, system: "Reply with one short sentence.", prompt: "Say hello to a FitYatra user.", maxTokens: 200), apiKey: key)
-            return "Connected to \(r.model): \(r.text.prefix(80))"
-        } catch { return error.localizedDescription }
     }
 
     // MARK: Readiness
@@ -151,7 +178,7 @@ final class Store {
         guard let row = todaysReadiness, row.adjustmentStatus == AdjustmentStatus.pending, !suggestingAdjustment else { return }
         suggestingAdjustment = true
         defer { suggestingAdjustment = false }
-        let updated = await AppData.suggestIfPending(data, row: row, apiKey: data.settings.aiEnabled ? apiKey : nil)
+        let updated = await AppData.suggestIfPending(data, row: row, apiKey: apiKey)
         // Keep a decision the user made while the request was running.
         if let current = todaysReadiness, current.adjustmentStatus != AdjustmentStatus.pending { return }
         data.saveReadiness(updated)

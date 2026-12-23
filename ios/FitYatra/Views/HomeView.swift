@@ -21,6 +21,7 @@ struct HomeView: View {
             VStack(spacing: 12) {
                 nextWorkoutCard
                 readinessCard
+                FuelCard()
                 checkInCard
                 stats
                 quickActions
@@ -238,10 +239,10 @@ struct AdjustmentSheet: View {
                         ScoreBadge(text: "\(row.score ?? 0)", color: readinessColor(row.score ?? 0), size: 44)
                         Text(adj?.summary ?? row.advice)
                     }
-                    Text(row.adjustmentSource == "rules" ? "Suggested by the offline coach" : "Suggested by \(row.adjustmentSource)")
+                    Text("Suggested by your " + AiSource.label(row.adjustmentSource))
                         .font(.caption2).foregroundStyle(.secondary)
                     if !row.adjustmentError.isEmpty {
-                        Text("AI not used: \(row.adjustmentError)").font(.caption2).foregroundStyle(.secondary)
+                        Text("AI not used: \(ReplyFilter.scrub(row.adjustmentError))").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 if let adj {

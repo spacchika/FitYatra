@@ -32,12 +32,17 @@ public struct AppData: Codable, Sendable {
     public var insights: [CoachInsight] = []
     public var bodyMetrics: [BodyMetric] = []
     public var dailyReadiness: [DailyReadiness] = []
+    public var foodEntries: [FoodEntry] = []
+    public var waterEntries: [WaterEntry] = []
 
     enum CodingKeys: String, CodingKey {
         case app, version, exportedAt
         case categories, exercises, plans, planExercises, sessions, sets, settings, formAnalyses, recoveryLogs, insights, bodyMetrics
-        case dailyReadiness
+        case dailyReadiness, foodEntries, waterEntries
     }
+
+    /** Same number as the Android backup format. */
+    public static let backupVersion = 5
 
     public init() {}
 
@@ -58,12 +63,14 @@ public struct AppData: Codable, Sendable {
         insights = try c.v(.insights, [])
         bodyMetrics = try c.v(.bodyMetrics, [])
         dailyReadiness = try c.v(.dailyReadiness, [])
+        foodEntries = try c.v(.foodEntries, [])
+        waterEntries = try c.v(.waterEntries, [])
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode("FitYatra", forKey: .app)
-        try c.encode(3, forKey: .version)
+        try c.encode(AppData.backupVersion, forKey: .version)
         try c.encode(Int64(Date().timeIntervalSince1970 * 1000), forKey: .exportedAt)
         try c.encode(categories, forKey: .categories)
         try c.encode(exercises, forKey: .exercises)
@@ -77,6 +84,8 @@ public struct AppData: Codable, Sendable {
         try c.encode(insights, forKey: .insights)
         try c.encode(bodyMetrics, forKey: .bodyMetrics)
         try c.encode(dailyReadiness, forKey: .dailyReadiness)
+        try c.encode(foodEntries, forKey: .foodEntries)
+        try c.encode(waterEntries, forKey: .waterEntries)
     }
 
     public static func decode(_ data: Data) throws -> AppData {
@@ -98,7 +107,12 @@ public struct AppData: Codable, Sendable {
 
     /** Adds missing built-in categories and exercises. Existing users with plans skip onboarding. */
     public mutating func ensureSeedData() {
-        for cat in PrefilledData.categories where !categories.contains(where: { $0.id == cat.id }) { categories.append(cat) }
+        // Match categories by name; keep the built-in id when it is free (a custom category may already use it).
+        for cat in PrefilledData.categories where !categories.contains(where: { $0.name.caseInsensitiveCompare(cat.name) == .orderedSame }) {
+            var copy = cat
+            if categories.contains(where: { $0.id == cat.id }) { copy.id = nextId(categories.map(\.id)) }
+            categories.append(copy)
+        }
         for e in PrefilledData.exercises where exercise(named: e.name) == nil {
             var copy = e
             if exercises.contains(where: { $0.id == e.id }) { copy.id = nextId(exercises.map(\.id)) }

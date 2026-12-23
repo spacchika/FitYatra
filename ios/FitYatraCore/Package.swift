@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "FitYatraCore", targets: ["FitYatraCore"])],
     targets: [
-        .target(name: "FitYatraCore"),
+        .target(name: "FitYatraCore", resources: [.copy("Resources/exercise_library.json")]),
         .testTarget(name: "FitYatraCoreTests", dependencies: ["FitYatraCore"])
     ],
     swiftLanguageVersions: [.v5]

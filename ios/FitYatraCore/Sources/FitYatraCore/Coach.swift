@@ -156,7 +156,7 @@ public enum InsightType: String, CaseIterable, Sendable {
     }
 }
 
-/** Runs coach requests through the selected AI model, falling back to the offline rules. */
+/** Runs coach requests through the AI coach, falling back to the offline rules. Users never see which model answers. */
 public enum Coach {
     public static let system = """
         You are FitYatra Coach, an experienced strength and conditioning coach with a physiotherapy background.
@@ -165,29 +165,28 @@ public enum Coach {
         injuries. Never diagnose; if something suggests pain or injury, advise seeing a physiotherapist or doctor.
         Write for a phone screen: plain text, short headings on their own line, '-' bullets, no tables, no markdown
         symbols like ** or #. Keep it under 300 words unless asked for more.
-        """
+        """ + "\n" + ReplyFilter.identityRule
 
-    /** Produces a coach insight (not yet saved). `apiKey` nil means offline. */
+    /** Produces a coach insight (not yet saved). `apiKey` is the FitMonk token; nil means offline. */
     public static func run(_ type: InsightType, data: CoachData, question: String? = nil, form: FormAnalysisRecord? = nil,
                            apiKey: String?, provider: AiProvider? = nil) async -> CoachInsight {
-        let s = data.settings
-        let provider = provider ?? AiProviders.byId(s.aiProvider)
+        let provider = provider ?? AiProviders.fitMonk
         func offline() -> String {
             switch type {
             case .analysis: return RuleBasedCoach.analysis(data)
             case .recommendation: return RuleBasedCoach.recommendation(data)
             case .recovery: return RuleBasedCoach.recovery(data)
             case .form: return form.map { RuleBasedCoach.formReview($0, previous: data.formAnalyses) } ?? "No form result selected."
-            case .question: return "Add an AI key in Settings to ask the coach questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
+            case .question: return "Sign in to your FitYatra account in Settings to ask the coach questions. Meanwhile:\n\n" + RuleBasedCoach.analysis(data)
             }
         }
         var source = "rules"
         var content: String
-        if s.aiEnabled, let key = apiKey {
+        if let key = apiKey {
             do {
-                let r = try await provider.complete(AiRequest(model: s.aiModel, system: system, prompt: prompt(type, data, question, form)), apiKey: key)
-                source = r.model
-                content = r.text + (r.truncated ? "\n\n(Reply was cut short.)" : "")
+                let r = try await provider.complete(AiRequest(model: FitMonk.model, system: system, prompt: prompt(type, data, question, form)), apiKey: key)
+                source = AiSource.ai
+                content = ReplyFilter.scrub(r.text, extraNames: [r.model]) + (r.truncated ? "\n\n(Reply was cut short.)" : "")
             } catch {
                 content = "AI coach unavailable: \(error.localizedDescription)\nShowing offline advice instead.\n\n" + offline()
             }
@@ -407,7 +406,7 @@ public struct AdjustmentSuggestion: Sendable {
 }
 
 extension PlanAdjuster {
-    public static let system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only."
+    public static let system = "You are FitYatra Coach, an experienced strength coach. You adjust one day's training to the trainee's recovery. You reply with JSON only. " + ReplyFilter.identityRule
 
     public static func prompt(context: String, readiness: ReadinessScoreResult, planDay: Int, dayName: String, planned: [TodayExercise], unit: String) -> String {
         var s = context + "\n\n"
@@ -431,19 +430,19 @@ extension PlanAdjuster {
                                apiKey: String?, provider: AiProvider? = nil, today: Date = Date()) async -> AdjustmentSuggestion {
         let s = data.settings
         let offline = rules(level: readiness.level, score: readiness.score, planId: plan.id, planDay: planDay, planned: planned, unit: s.unitSystem)
-        guard s.aiEnabled, let key = apiKey else {
-            return AdjustmentSuggestion(adjustment: offline, source: "rules", error: apiKey == nil ? "No AI key set" : "AI coach is turned off")
+        guard let key = apiKey else {
+            return AdjustmentSuggestion(adjustment: offline, source: "rules", error: "Not signed in")
         }
-        let provider = provider ?? AiProviders.byId(s.aiProvider)
+        let provider = provider ?? AiProviders.fitMonk
         let p = prompt(context: CoachContext.render(data.coachData(today: today)), readiness: readiness, planDay: planDay,
                        dayName: planDayName(plan, planDay), planned: planned, unit: s.unitSystem)
         do {
-            let r = try await provider.complete(AiRequest(model: s.aiModel, system: system, prompt: p, maxTokens: 2000), apiKey: key)
-            if r.refused { return AdjustmentSuggestion(adjustment: offline, source: "rules", error: r.text) }
-            guard let parsed = parseAi(r.text, planId: plan.id, planDay: planDay, planned: planned, unit: s.unitSystem) else {
+            let r = try await provider.complete(AiRequest(model: FitMonk.model, system: system, prompt: p, maxTokens: 2000), apiKey: key)
+            if r.refused { return AdjustmentSuggestion(adjustment: offline, source: "rules", error: ReplyFilter.scrub(r.text, extraNames: [r.model])) }
+            guard let parsed = parseAi(ReplyFilter.scrub(r.text, extraNames: [r.model]), planId: plan.id, planDay: planDay, planned: planned, unit: s.unitSystem) else {
                 return AdjustmentSuggestion(adjustment: offline, source: "rules", error: "The AI reply could not be read")
             }
-            return AdjustmentSuggestion(adjustment: parsed, source: r.model, error: nil)
+            return AdjustmentSuggestion(adjustment: parsed, source: AiSource.ai, error: nil)
         } catch {
             return AdjustmentSuggestion(adjustment: offline, source: "rules", error: error.localizedDescription)
         }

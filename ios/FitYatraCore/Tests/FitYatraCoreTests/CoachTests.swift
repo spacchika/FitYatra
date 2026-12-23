@@ -30,20 +30,6 @@ final class CoachTests: XCTestCase {
         XCTAssertTrue(RuleBasedCoach.recovery(c).contains("Legs:"))
     }
 
-    func testAnthropicRequestAndResponse() throws {
-        let body = AnthropicProvider.body(for: AiRequest(model: "claude-opus-5-5", system: "s", prompt: "p"))
-        XCTAssertEqual((body["output_config"] as? [String: String])?["effort"], "medium")
-        XCTAssertEqual(body["fallbacks"] as? String, "default")
-        XCTAssertNil(AnthropicProvider.body(for: AiRequest(model: "claude-haiku-4-5", system: "s", prompt: "p"))["fallbacks"])
-
-        let ok = #"{"model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":" Hi "}]}"#
-        let r = try AnthropicProvider.parse(Data(ok.utf8), requestedModel: "x")
-        XCTAssertEqual(r.text, "Hi")
-        XCTAssertFalse(r.truncated)
-        let refused = try AnthropicProvider.parse(Data(#"{"stop_reason":"refusal","content":[]}"#.utf8), requestedModel: "x")
-        XCTAssertTrue(refused.refused)
-    }
-
     func testCoachRunOffline() async {
         let i = await Coach.run(.recovery, data: sample().coachData(), apiKey: nil)
         XCTAssertEqual(i.source, "rules")

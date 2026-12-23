@@ -15,6 +15,17 @@ public struct Exercise: Codable, Identifiable, Hashable, Sendable {
     public var categoryId: Int64
     public var description: String
     public var isBuiltin: Bool
+    /** strength, stretching, plyometrics, cardio... (from the bundled library; blank for custom exercises) */
+    public var exerciseType = ""
+    public var level = ""
+    public var equipment = ""
+    /** Comma-separated, e.g. "chest, triceps". */
+    public var primaryMuscles = ""
+    public var secondaryMuscles = ""
+    public var force = ""
+    public var mechanic = ""
+    /** How to perform it: one step per line. */
+    public var instructions = ""
 
     public init(id: Int64 = 0, name: String, categoryId: Int64, description: String = "", isBuiltin: Bool = false) {
         self.id = id; self.name = name; self.categoryId = categoryId; self.description = description; self.isBuiltin = isBuiltin
@@ -27,7 +38,34 @@ public struct Exercise: Codable, Identifiable, Hashable, Sendable {
         categoryId = try c.decode(Int64.self, forKey: .categoryId)
         description = try c.v(.description, "")
         isBuiltin = try c.v(.isBuiltin, false)
+        exerciseType = try c.v(.exerciseType, "")
+        level = try c.v(.level, "")
+        equipment = try c.v(.equipment, "")
+        primaryMuscles = try c.v(.primaryMuscles, "")
+        secondaryMuscles = try c.v(.secondaryMuscles, "")
+        force = try c.v(.force, "")
+        mechanic = try c.v(.mechanic, "")
+        instructions = try c.v(.instructions, "")
     }
+
+    /** Matches name, target muscles and equipment, so "glutes" or "kettlebell" find exercises too. */
+    public func matches(_ query: String) -> Bool {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        return words.allSatisfy { w in
+            [name, primaryMuscles, secondaryMuscles, equipment].contains { $0.range(of: w, options: .caseInsensitive) != nil }
+        }
+    }
+
+    /** One-line summary for lists: target muscles · equipment (or the custom description). */
+    public var summary: String {
+        [primaryMuscles.isEmpty ? nil : primaryMuscles.capitalizedFirst,
+         equipment.isEmpty ? nil : equipment.capitalizedFirst,
+         primaryMuscles.isEmpty && !description.isEmpty ? description : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension String {
+    public var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 public struct WorkoutPlan: Codable, Identifiable, Hashable, Sendable {
@@ -297,6 +335,9 @@ public struct UserSettings: Codable, Hashable, Sendable {
     public var saveFormRecordings = false
     /** Read sleep, heart and activity data from Apple Health for the readiness score. */
     public var healthEnabled = false
+    /** Nutrition: 0 means "use the suggested goal from the profile" (see Nutrition). */
+    public var calorieGoal = 0
+    public var waterGoalMl = 0
 
     public init() {}
 
@@ -322,6 +363,8 @@ public struct UserSettings: Codable, Hashable, Sendable {
         aiEnabled = try c.v(.aiEnabled, true)
         saveFormRecordings = try c.v(.saveFormRecordings, false)
         healthEnabled = try c.v(.healthEnabled, false)
+        calorieGoal = try c.v(.calorieGoal, 0)
+        waterGoalMl = try c.v(.waterGoalMl, 0)
     }
 
     public var profile: TraineeProfile {

@@ -90,8 +90,6 @@ struct OnboardingView: View {
     @State private var bodyWeight = ""
     @State private var age = ""
     @State private var useHealth = true
-    @State private var apiKey = ""
-    @State private var model = AiProviders.all[0].suggestedModels[0].id
     private let steps = 8
 
     private var profile: TraineeProfile {
@@ -108,7 +106,7 @@ struct OnboardingView: View {
                 if step > 0 { Button("Back") { step -= 1 }.buttonStyle(.bordered) }
                 Spacer()
                 if step < steps - 1 { Button("Next") { step += 1 }.buttonStyle(.borderedProminent) }
-                else { Button("Create my plan") { Task { await finish() } }.buttonStyle(.borderedProminent) }
+                else if store.user != nil { Button("Create my plan") { Task { await finish() } }.buttonStyle(.borderedProminent) }
             }
         }
         .padding(20)
@@ -148,13 +146,15 @@ struct OnboardingView: View {
             Text("Each morning after you wake, FitYatra can read last night's sleep, heart rate variability, resting heart rate and yesterday's activity from Apple Health and score how recovered you are from 1 to 10. The score is calculated on this iPhone. If you're under-recovered, your coach suggests a lighter workout for the day, which you can accept or ignore.")
             Toggle("Use Apple Health", isOn: $useHealth)
         default:
-            let provider = AiProviders.all[0]
-            Text("AI coach (optional)").font(.title2.bold())
-            Text("Paste an Anthropic API key to turn on AI analysis and readiness adjustments. Without one, FitYatra uses its built-in offline coach. You can change this later in Settings.")
-            Text(provider.apiKeyHelp).font(.caption).foregroundStyle(.secondary)
-            SecureField("API key", text: $apiKey).textFieldStyle(.roundedBorder)
-            Text("Model").font(.headline)
-            ForEach(provider.suggestedModels) { m in ChoiceRow(title: m.label, subtitle: m.id, selected: model == m.id) { model = m.id } }
+            Text("Create your FitYatra account").font(.title2.bold())
+            Text("Your account turns on the AI coach, which reviews your workouts, recovery and form. Already signed up on another phone? Choose \"I have an account\" and log in.")
+            if let user = store.user {
+                Text("Signed in as \(user.email)").fontWeight(.medium).foregroundStyle(Color.accentColor)
+                Button("Use a different account") { store.signOut() }
+            } else {
+                FitMonkAccountForm(defaultName: name.trimmingCharacters(in: .whitespaces)) { _ in Task { await finish() } }
+                Button("Skip for now and use the offline coach") { Task { await finish() } }
+            }
             Divider()
             let program = ProgramGenerator.generate(profile)
             Text("Your starting plan").font(.headline)
@@ -180,10 +180,7 @@ struct OnboardingView: View {
         s.unitSystem = unit
         s.bodyWeight = weight
         s.age = Int(age) ?? 0
-        s.aiModel = model
-        s.aiProvider = AiProviders.all[0].id
         if useHealth { s.healthEnabled = await store.health.requestAccess() }
-        if !apiKey.isEmpty { store.keys.set(AiProviders.all[0].id, apiKey) }
         if weight > 0 { store.data.saveBodyMetric(BodyMetric(date: Date(), bodyWeight: weight)) }
         store.data.createPlan(ProgramGenerator.generate(profile), goal: goal, activate: true)
         store.data.settings = s

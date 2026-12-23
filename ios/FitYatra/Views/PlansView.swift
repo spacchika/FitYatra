@@ -204,38 +204,6 @@ struct PlanExerciseEditor: View {
     }
 }
 
-struct LibraryView: View {
-    @Environment(Store.self) private var store
-    @State private var search = ""
-    @State private var showAdd = false
-
-    var body: some View {
-        let d = store.data
-        List {
-            ForEach(d.categories) { c in
-                let items = d.exercises.filter { $0.categoryId == c.id && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
-                if !items.isEmpty {
-                    Section(c.name) {
-                        ForEach(items) { e in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.name)
-                                if !e.description.isEmpty { Text(e.description).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            .swipeActions {
-                                if !e.isBuiltin { Button("Delete", role: .destructive) { store.data.deleteExercise(e) } }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .searchable(text: $search)
-        .navigationTitle("Exercises")
-        .toolbar { Button { showAdd = true } label: { Image(systemName: "plus") } }
-        .sheet(isPresented: $showAdd) { AddExerciseSheet() }
-    }
-}
-
 struct AddExerciseSheet: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss

@@ -101,9 +101,13 @@ struct WorkoutPreviewView: View {
 private struct PreviewExerciseCard: View {
     var item: WorkoutItem
     var unit: String
+    @State private var howTo = false
 
     var body: some View {
-        SectionCard(item.exercise.name) {
+        SectionCard(item.exercise.name, action: { Button("How to") { howTo = true }.font(.caption) }) {
+            if !item.exercise.primaryMuscles.isEmpty {
+                Text("Targets: \(item.exercise.primaryMuscles)").font(.caption).foregroundStyle(.secondary)
+            }
             let rest = item.planExercise?.restSeconds ?? 0
             Text("Target: \(item.targetText(unit))" + (rest > 0 ? " · rest \(rest)s" : "")).font(.subheadline.weight(.medium))
             if let note = item.adjustmentNote { Text(note).font(.caption).foregroundStyle(.orange) }
@@ -115,5 +119,6 @@ private struct PreviewExerciseCard: View {
             if let n = item.planExercise?.notes, !n.isEmpty { Text(n).font(.caption).foregroundStyle(.secondary) }
             if !item.exercise.description.isEmpty { Text(item.exercise.description).font(.caption).foregroundStyle(.secondary) }
         }
+        .sheet(isPresented: $howTo) { ExerciseHowToSheet(exercise: item.exercise) }
     }
 }

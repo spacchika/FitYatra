@@ -143,6 +143,7 @@ struct ExerciseLogCard: View {
     @State private var weight: Double?
     @State private var reps: Int?
     @State private var rpe = 0
+    @State private var howTo = false
 
     var body: some View {
         let timed = ProgramGenerator.timedExercises.contains(item.exercise.name)
@@ -150,8 +151,14 @@ struct ExerciseLogCard: View {
         let w = weight ?? logged.last?.weight ?? item.suggestedWeight
         let r = reps ?? logged.last?.reps ?? item.targetReps
         SectionCard(item.exercise.name + (logged.count >= item.targetSets ? " ✓" : ""), action: {
-            if let onFilm { Button("Film form", action: onFilm).font(.caption) }
+            HStack(spacing: 12) {
+                Button("How to") { howTo = true }.font(.caption)
+                if let onFilm { Button("Film form", action: onFilm).font(.caption) }
+            }
         }) {
+            if !item.exercise.primaryMuscles.isEmpty {
+                Text("Targets: \(item.exercise.primaryMuscles)").font(.caption).foregroundStyle(.secondary)
+            }
             Text("Target: \(item.targetSets) × \(item.targetReps)\(timed ? " s" : "")" + (item.suggestedWeight > 0 ? " @ \(Progression.fmt(item.suggestedWeight)) \(unit)" : ""))
                 .font(.subheadline.weight(.medium))
             if let note = item.adjustmentNote { Text(note).font(.caption).foregroundStyle(.orange) }
@@ -183,6 +190,7 @@ struct ExerciseLogCard: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(r <= 0)
         }
+        .sheet(isPresented: $howTo) { ExerciseHowToSheet(exercise: item.exercise) }
     }
 }
 
@@ -194,10 +202,15 @@ struct ExercisePicker: View {
 
     var body: some View {
         NavigationStack {
-            List(exercises.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { e in
-                Button(e.name) { onPick(e); dismiss() }
+            List(exercises.filter { $0.matches(query) }) { e in
+                Button { onPick(e); dismiss() } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.name).foregroundStyle(.primary)
+                        if !e.summary.isEmpty { Text(e.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                }
             }
-            .searchable(text: $query)
+            .searchable(text: $query, prompt: "Search name, muscle or equipment")
             .navigationTitle("Add exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { dismiss() } }

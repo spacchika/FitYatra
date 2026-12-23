@@ -12,8 +12,8 @@ struct CoachView: View {
         let d = store.data
         List {
             Section {
-                Text(store.aiOn ? "Your AI coach reads your plan, logged sets, recovery, readiness and form checks."
-                                : "Offline coach. Add an API key in Settings for AI analysis.")
+                Text(store.aiOn ? "AI coach. Your training summary is sent to the FitYatra server for each request. Videos never leave the phone."
+                                : "Offline coach. Sign in to your FitYatra account in Settings for AI analysis. The offline coach uses built-in rules.")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach([InsightType.analysis, .recommendation, .recovery], id: \.self) { t in
                     Button { Task { await run(t) } } label: {
@@ -44,7 +44,7 @@ struct CoachView: View {
                         Button { opened = i } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(i.title).foregroundStyle(.primary)
-                                Text("\(i.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(i.source == "rules" ? "offline coach" : i.source)")
+                                Text("\(i.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(AiSource.label(i.source))")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -82,7 +82,7 @@ struct InsightSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(insight.createdAt.formatted(date: .abbreviated, time: .shortened) + " · " + (insight.source == "rules" ? "offline coach" : insight.source))
+                    Text(insight.createdAt.formatted(date: .abbreviated, time: .shortened) + " · " + AiSource.label(insight.source))
                         .font(.caption).foregroundStyle(.secondary)
                     CoachText(text: insight.content)
                 }
