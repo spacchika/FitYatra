@@ -80,6 +80,7 @@ struct AccountSettingsSection: View {
         Section {
             if let user = store.user {
                 Label("Signed in as \(user.email)", systemImage: "person.crop.circle.badge.checkmark")
+                Text("The AI coach is on.").font(.caption).foregroundStyle(.secondary)
                 Button("Log out", role: .destructive) { store.signOut() }
             } else {
                 Text("Sign in to turn on the AI coach. Until then FitYatra uses its built-in offline coach.")
@@ -88,7 +89,7 @@ struct AccountSettingsSection: View {
                     .padding(.vertical, 4)
             }
         } header: { Text("Account") } footer: {
-            Text("Your training summary is sent to FitYatra's coach server for each AI request. Videos and photos never leave the phone. The sign-in token is kept in this iPhone's Keychain.")
+            Text("Your training summary is sent to the FitYatra server for each AI request. Videos and photos never leave the phone. The sign-in token is kept in this iPhone's Keychain.")
         }
     }
 }

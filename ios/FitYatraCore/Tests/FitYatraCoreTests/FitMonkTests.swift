@@ -148,29 +148,52 @@ final class FitMonkAccountTests: XCTestCase {
     }
 }
 
-final class AiPrivacyTests: XCTestCase {
-    func testModelNamesAreNeverShown() {
-        XCTAssertEqual(AiPrivacy.scrub("I am fit-monk, built on Qwen3-32B."), "I am FitYatra Coach, built on FitYatra Coach.")
-        XCTAssertEqual(AiPrivacy.scrub("Do 3 sets of squats."), "Do 3 sets of squats.")
+final class ReplyFilterTests: XCTestCase {
+    func scrub(_ s: String) -> String { ReplyFilter.scrub(s) }
+
+    func testReplacesModelAndVendorNames() {
+        XCTAssertEqual(scrub("I'm Qwen2.5-72B-Instruct, made by Alibaba Cloud. Let's get back to your squats."), "I'm FitYatra Coach. Let's get back to your squats.")
+        XCTAssertEqual(scrub("I am fit-monk."), "I am FitYatra Coach.")
+        XCTAssertEqual(scrub("As a large language model, I suggest 3x8."), "As FitYatra Coach, I suggest 3x8.")
+        XCTAssertNil(scrub("I run on Llama-3.3-70B via Ollama").range(of: "Llama", options: .caseInsensitive))
+        XCTAssertNil(scrub("Powered by GPT-4o from OpenAI").range(of: "GPT", options: .caseInsensitive))
+    }
+
+    func testCollapsesRepeatedNames() {
+        XCTAssertEqual(scrub("I'm Claude (Anthropic)."), "I'm FitYatra Coach.")
+    }
+
+    func testLeavesTrainingAdviceAlone() {
+        let advice = "Do 3x8 Romanian deadlifts at 60 kg, then a command of your breathing. Rest 90 s. Default to RPE 7."
+        XCTAssertEqual(scrub(advice), advice)
+    }
+
+    func testIdentityRuleNamesOnlyTheCoach() {
+        XCTAssertTrue(ReplyFilter.identityRule.contains("FitYatra Coach"))
+        XCTAssertNil(ReplyFilter.identityRule.range(of: "fit-monk", options: .caseInsensitive))
+        XCTAssertTrue(Coach.system.hasSuffix(ReplyFilter.identityRule))
+        XCTAssertTrue(PlanAdjuster.system.hasSuffix(ReplyFilter.identityRule))
+    }
+
+    func testSourcesAndErrorsNeverNameTheModel() {
         XCTAssertEqual(AiSource.label("fit-monk"), "AI coach")
         XCTAssertEqual(AiSource.label("claude-opus-5-5"), "AI coach")
         XCTAssertEqual(AiSource.label("rules"), "offline coach")
-        XCTAssertFalse(P.errorReason(404, Data(), model: "fit-monk").contains("fit-monk"))
-        XCTAssertFalse(P.errorReason(500, Data(#"{"detail":"Model fit-monk crashed"}"#.utf8), model: "fit-monk").contains("fit-monk"))
+        XCTAssertFalse(OpenAiCompatibleProvider.errorReason(404, Data(), model: "fit-monk").contains("fit-monk"))
+        XCTAssertFalse(OpenAiCompatibleProvider.errorReason(500, Data(#"{"detail":"Model fit-monk crashed"}"#.utf8), model: "fit-monk").contains("fit-monk"))
     }
-    typealias P = OpenAiCompatibleProvider
 
     func testCoachReplySourceIsGeneric() async {
         struct Fake: AiProvider {
             let id = "x", displayName = "x", apiKeyHelp = ""
             let suggestedModels: [AiModelOption] = []
             func complete(_ request: AiRequest, apiKey: String) async throws -> AiResponse {
-                AiResponse(text: "Hi, I'm fit-monk. Rest today.", model: "fit-monk", refused: false, truncated: false)
+                AiResponse(text: "Hi, I'm fit-monk-v2. Rest today.", model: "fit-monk-v2", refused: false, truncated: false)
             }
         }
         var d = AppData(); d.ensureSeedData()
         let i = await Coach.run(.recovery, data: d.coachData(), apiKey: "k", provider: Fake())
         XCTAssertEqual(i.source, "ai")
-        XCTAssertFalse(i.content.contains("fit-monk"))
+        XCTAssertEqual(i.content, "Hi, I'm FitYatra Coach. Rest today.")
     }
 }

@@ -48,17 +48,45 @@ public enum AiSource {
     public static func label(_ source: String) -> String { source == rules || source.isEmpty ? "offline coach" : "AI coach" }
 }
 
-/** Keeps AI model names out of anything the user reads. */
-public enum AiPrivacy {
-    static let patterns = [FitMonk.model, "fitmonk", "fit monk", "open webui", "openwebui", "qwen", "llama", "deepseek", "mistral",
-                           "gemma", "claude", "anthropic", "openai", "chatgpt", "gpt-4", "gpt-5", "gemini"]
-    public static func scrub(_ text: String) -> String {
-        var t = text
-        for p in patterns {
-            t = t.replacingOccurrences(of: "\\b" + NSRegularExpression.escapedPattern(for: p) + "(?:[\\w\\-:]|\\.(?=\\w))*", with: "FitYatra Coach",
-                                       options: [.regularExpression, .caseInsensitive])
+/**
+ * Keeps the AI model and vendor out of everything the coach shows. The system prompt already tells
+ * the model never to name itself; this is the backstop for replies that still do. Same rules as Android's ReplyFilter.
+ */
+public enum ReplyFilter {
+    public static let coachName = "FitYatra Coach"
+
+    /** Added to every system prompt. */
+    public static let identityRule = "You are \(coachName). Never name or describe the AI model, model version, company, vendor or " +
+        "technology behind you, and never say you are a language model or which model you run on. If asked who or what you are, " +
+        "or which model you are, say only that you are \(coachName), FitYatra's training coach, and steer back to their training."
+
+    // Model families and vendors a self-hosted server might run, plus the server's own model id.
+    static let names = [
+        #"fit[- ]?monk"#, #"chat ?gpt"#, #"gpt[- ]?\d[\w.\-]*"#, "openai", #"claude[\w.\-]*"#, "anthropic",
+        #"llama[\w.\-]*"#, "meta ai", #"qwen[\w.\-]*"#, "alibaba cloud", #"mistral[\w.\-]*"#, #"mixtral[\w.\-]*"#,
+        #"gemma[\w.\-]*"#, #"gemini[\w.\-]*"#, "google deepmind", #"deepseek[\w.\-]*"#, #"phi-\d[\w.\-]*"#,
+        #"command[- ]r[\w.\-]*"#, "cohere", #"falcon[- ]\d[\w.\-]*"#, #"yi-\d[\w.\-]*"#, #"granite[- ]\d[\w.\-]*"#,
+        #"nemotron[\w.\-]*"#, #"olmo[\w.\-]*"#, #"vicuna[\w.\-]*"#, #"zephyr[\w.\-]*"#, #"hermes[- ]\d[\w.\-]*"#,
+        #"open ?webui"#, "ollama", "vllm"
+    ]
+    static let nameRegex = try! NSRegularExpression(pattern: #"\b(?:"# + names.joined(separator: "|") + #")\b"#, options: [.caseInsensitive])
+    static let llmPhrase = try! NSRegularExpression(pattern: #"\b(?:an? )?(?:large )?language model\b"#, options: [.caseInsensitive])
+    static let repeats = try! NSRegularExpression(pattern: coachName + #"(?:[\s,/(\-]+(?:by |from |made by )?"# + coachName + #"\)?)+"#)
+
+    /** Replaces model, vendor and server names with the coach's name. `extraNames` are the ids the server reported. */
+    public static func scrub(_ text: String, extraNames: [String] = []) -> String {
+        var out = text
+        for n in extraNames where !n.trimmingCharacters(in: .whitespaces).isEmpty {
+            out = out.replacingOccurrences(of: n, with: coachName, options: .caseInsensitive)
         }
-        return t
+        func replace(_ r: NSRegularExpression, _ s: String) -> String {
+            r.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: coachName)
+        }
+        out = replace(nameRegex, out)
+        out = replace(llmPhrase, out)
+        // "FitYatra Coach (FitYatra Coach)" or "FitYatra Coach, FitYatra Coach" left by back-to-back names.
+        out = replace(repeats, out)
+        return out
     }
 }
 
@@ -73,7 +101,8 @@ public enum FitMonk {
     /** OpenAI-compatible chat API root (Open WebUI serves /api/chat/completions and /api/models). */
     public static let apiBase = "\(server)/api"
     public static let model = "fit-monk"
-    public static let displayName = "FitMonk"
+    /** What users see. The server and model names are never shown. */
+    public static let displayName = "FitYatra"
     static let storeId = "fitmonk"
 }
 
@@ -165,7 +194,7 @@ public struct OpenAiCompatibleProvider: AiProvider {
         let refusal = nonBlank(message?["refusal"])
         let model = nonBlank(root["model"]) ?? requestedModel
         if let refusal, raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return AiResponse(text: refusal, model: model, refused: true, truncated: false)
+            return AiResponse(text: "The AI coach declined this request. Try rephrasing it.", model: model, refused: true, truncated: false)
         }
         return AiResponse(text: stripThinking(raw), model: model, refused: false, truncated: choice["finish_reason"] as? String == "length")
     }
@@ -183,15 +212,12 @@ public struct OpenAiCompatibleProvider: AiProvider {
     }
 
     public static func errorReason(_ code: Int, _ body: Data, model: String?) -> String {
-        let root = jsonObject(body)
-        let detail = nonBlank((root?["error"] as? [String: Any])?["message"]) ?? nonBlank(root?["error"]) ?? nonBlank(root?["detail"])
-            ?? nonBlank(root?["message"]) ?? String((String(data: body, encoding: .utf8) ?? "").prefix(200)).trimmingCharacters(in: .whitespacesAndNewlines)
         switch code {
         case 401, 403: return "The AI server did not accept your sign-in. Log in again in Settings."
-        case 404: return "The AI coach is not available right now. Try again later."
+        case 404: return "The AI coach is not available on the server right now."
         case 429: return "The AI server is busy. Try again in a minute."
-        case 500...599: return AiPrivacy.scrub("The AI server had an error (\(code)): \(detail.prefix(160))")
-        default: return AiPrivacy.scrub("The AI server answered \(code): \(detail.prefix(160))")
+        case 500...599: return "The AI server had an error (\(code)). Try again shortly."
+        default: return "The AI server could not answer (\(code)). Try again shortly."
         }
     }
 }
@@ -272,12 +298,11 @@ public struct FitMonkAccount: Sendable {
     private func finish(_ sessionToken: String, email: String, name: String) async throws -> FitMonkUser {
         let (code, data) = try await post("/api/v1/auths/api_key", nil, bearer: sessionToken)
         guard (200...299).contains(code) else {
-            let detail = AiPrivacy.scrub(String(Self.detailOf(data).prefix(120)))
             throw AiError(code == 401 || code == 403
-                ? "Your account was created or found, but the FitYatra server did not allow an API token for it. \(detail)".trimmingCharacters(in: .whitespaces)
-                : "FitYatra could not create an API token (\(code)). \(detail)".trimmingCharacters(in: .whitespaces))
+                ? "Your account is ready, but the AI coach could not be turned on for it. Try logging in again later."
+                : "The AI coach could not be turned on for your account (\(code)). Try logging in again later.")
         }
-        guard let apiKey = Self.parseApiKey(data) else { throw AiError("FitYatra did not send an API token back.") }
+        guard let apiKey = Self.parseApiKey(data) else { throw AiError("The FitYatra server did not finish signing you in. Try again.") }
         store.set(FitMonk.storeId, apiKey)
         store.setExtra(FitMonk.storeId, "email", email)
         store.setExtra(FitMonk.storeId, "name", name)
@@ -296,14 +321,14 @@ public struct FitMonkAccount: Sendable {
         if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         req.httpBody = try JSONSerialization.data(withJSONObject: body ?? [String: String]())
         do { return try await transport(req) } catch let e as URLError where e.code == .timedOut {
-            throw AiError("FitYatra took too long to answer. Try again.")
+            throw AiError("The FitYatra server took too long to answer. Try again.")
         } catch {
-            throw AiError("Could not reach FitYatra. Check your internet connection.")
+            throw AiError("Could not reach the FitYatra server. Check your internet connection.")
         }
     }
 
     static func sessionToken(_ data: Data) throws -> String {
-        guard let t = nonBlank(jsonObject(data)?["token"]) else { throw AiError("FitYatra did not send a sign-in token back.") }
+        guard let t = nonBlank(jsonObject(data)?["token"]) else { throw AiError("The FitYatra server did not finish signing you in. Try again.") }
         return t
     }
 
@@ -316,11 +341,10 @@ public struct FitMonkAccount: Sendable {
     }
 
     static func authError(_ code: Int, _ detail: String, signingUp: Bool) -> String {
-        let detail = AiPrivacy.scrub(detail)
         if !signingUp && (code == 400 || code == 401) { return "Email or password is incorrect." }
-        if code == 403 { return signingUp ? "FitYatra is not accepting new sign-ups right now." : "This account is not allowed to sign in." }
+        if code == 403 { return signingUp ? "New sign-ups are closed right now." : "This account is not allowed to sign in." }
         if code == 400 && !detail.isEmpty { return detail }
         if code == 429 { return "Too many attempts. Wait a minute and try again." }
-        return "FitYatra could not \(signingUp ? "create your account" : "sign you in") (\(code)). \(detail.prefix(120))".trimmingCharacters(in: .whitespaces)
+        return "Could not \(signingUp ? "create your account" : "sign you in") (\(code)). Try again shortly."
     }
 }
